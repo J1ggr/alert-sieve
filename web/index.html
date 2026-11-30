@@ -696,16 +696,19 @@ button.prefill:hover{color:#B26A00}
   <div class="row" style="align-items:flex-start">
     <div class="card" style="width:430px;flex:none">
       <h3>攻击链列表 <span class="sub">按源 IP 前缀分组折叠 · 组内按事件数降序</span></h3>
+      <p class="sub" style="margin:0 0 8px">聚合口径：<b>链 = 同一个攻击发起方（源IP）在本批次的全部告警</b>按时间串接；组 = 源 IP 所在 C 段。链条目中的「攻击源」是发起方，「被攻击目标」是它命中过的<b>目的 IP 列表</b>（不是同类攻击源）。</p>
       <div class="filterbar" style="margin-bottom:8px">
         <input type="search" v-model="chainQ" placeholder="搜索 IP 子串过滤组与链" style="width:200px">
         <label class="sw"><input type="checkbox" v-model="chainAll"> 展开全部</label>
-        <span class="sub">{{chainGroups.length}} 组 / {{chains.length}} 链</span>
+        <label class="sw"><input type="checkbox" v-model="chainHideThird"> 隐藏纯第三方链</label>
+        <span class="sub">{{chainGroups.length}} 组 / {{chainsFiltered.length}} 链<span v-if="chainsThirdCount">（已隐藏第三方 {{chainsThirdCount}}）</span></span>
       </div>
       <div class="chainlist" v-if="chainGroups.length">
         <div v-for="g in chainGroups" :key="g.key" class="chaingroup" :class="{open:chainExpanded(g)}">
           <div class="ghd" @click="toggleChainGroup(g)" :title="chainExpanded(g)?'点击收起':'点击展开组内链条目'">
             <span class="arr">▸</span>
             <b class="mono" style="font-size:14px">{{g.key}}</b>
+            <span class="sub">源IP C 段</span>
             <span class="tag plain">{{g.chains.length}} 链</span>
             <span class="tag plain">{{g.events}} 事件</span>
             <span class="stage-tag" v-for="s in g.stages" :key="s" :style="{background:STAGE_COLORS[s]||'#64748B'}">{{s}}</span>
@@ -714,15 +717,22 @@ button.prefill:hover{color:#B26A00}
           <div class="gbody" v-show="chainExpanded(g)">
             <div v-for="c in g.chains" :key="c.srcIp" class="chainitem" :class="{sel:chainSel&&chainSel.srcIp===c.srcIp}" @click="selectChain(c)">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                <b class="mono" style="font-size:14px">{{c.srcIp}}</b>
-                <span class="tag plain">{{c.event_count}} 事件</span>
+                <span>攻击源 <b class="mono" style="font-size:14px">{{c.srcIp}}</b></span>
+                <span class="tag plain">{{c.event_count}} 事件 · 打过 {{(c.targets||[]).length}} 个目标</span>
                 <span v-if="c.port_jump" class="portjump">⚠ 端口跳变 {{(c.ports||[]).length}} 种</span>
+              </div>
+              <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <span class="sub" style="font-size:12px">方向构成：</span>
+                <span class="tag p0" v-if="c.dirs&&c.dirs.out_in">外→内 {{c.dirs.out_in}}</span>
+                <span class="tag p1" v-if="c.dirs&&c.dirs.in_in">内→内 {{c.dirs.in_in}}</span>
+                <span class="tag p2" v-if="c.dirs&&c.dirs.in_out">内→外 {{c.dirs.in_out}}</span>
+                <span class="tag plain" v-if="c.dirs&&c.dirs.ext_ext">外→外 {{c.dirs.ext_ext}}</span>
               </div>
               <div style="margin-top:6px">
                 <span class="stage-tag" v-for="s in c.stage_sequence" :key="s" :style="{background:STAGE_COLORS[s]||'#64748B'}">{{s}}</span>
               </div>
               <div class="sub mono" style="margin-top:4px">{{c.first_time}} ~ {{c.last_time}}（跨度 {{c.span_hours}}h）</div>
-              <div class="sub mono" style="margin-top:2px">目标：{{(c.targets||[]).join('，')}}</div>
+              <div class="sub mono" style="margin-top:2px">被攻击目标（{{(c.targets||[]).length}} 个目的 IP）：{{(c.targets||[]).join('，')}}</div>
             </div>
           </div>
         </div>
@@ -1907,6 +1917,9 @@ setup(){
      key = 前三段+".x"（IPv6 取前 4 段+"::*"）；组头含 链数/事件总数/阶段并集/端口跳变数；
      默认仅展开"含事件数 Top1 链"的组；展开全部开关 + IP 子串搜索过滤组与链 */
   const chainQ=ref(''); const chainAll=ref(false); const chainOpen=reactive({});
+  const chainHideThird=ref(true);
+  const chainsFiltered=computed(()=>chainHideThird.value?chains.value.filter(c=>!c.pure_third):chains.value);
+  const chainsThirdCount=computed(()=>chains.value.filter(c=>c.pure_third).length);
   function chainGroupKey(ip){
     if(!ip)return '未知';
     if(ip.includes(':')){
@@ -1920,7 +1933,7 @@ setup(){
   const chainGroups=computed(()=>{
     const q=chainQ.value.trim().toLowerCase();
     const map=new Map();
-    chains.value.forEach(c=>{
+    chainsFiltered.value.forEach(c=>{
       const k=chainGroupKey(c.srcIp);
       if(!map.has(k))map.set(k,{key:k,chains:[],events:0,stages:[],portjumps:0});
       const g=map.get(k);
@@ -1954,7 +1967,7 @@ setup(){
     try{
       const d=await api('/chains/'+batchId.value+'?window_hours=24&min_events=2');
       chains.value=d.chains||[];
-      chainSel.value=chains.value[0]||null;
+      chainSel.value=chainsFiltered.value[0]||chains.value[0]||null;
       /* 默认全部折叠，仅点击组头或搜索过滤时展开 */
       Object.keys(chainOpen).forEach(k=>delete chainOpen[k]);
       chainAll.value=false;
@@ -2059,7 +2072,7 @@ setup(){
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
     aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiOpen,evAiData,evAiLoading,aiToggle,aiJudgeRow,openFullDetail,openFullDetailById,
     drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,
-    STAGE_COLORS,chains,chainSel,selectChain,chChain,
+    STAGE_COLORS,chains,chainSel,selectChain,chChain,chainsFiltered,chainsThirdCount,chainHideThird,
     toasts};
 }
 });

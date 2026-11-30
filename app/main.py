@@ -1382,18 +1382,25 @@ def chains(batch_id: int, window_hours: float = 24, min_events: int = 2):
     # 同源合并：同 srcIp 全批次合并成一条链（window_hours 仅用于事件归组展示，不切链）
     rows = db.query("SELECT id,time,srcIp,destIp,destPort,ruleId,ruleName,severity,priority "
                     "FROM events WHERE batch_id=? ORDER BY time", (batch_id,))
+    ents = _asset_entries_cached()
     by_src = {}
     for r in rows:
+        s_in = _is_internal(r["srcIp"], ents)
+        d_in = _is_internal(r["destIp"], ents)
+        direction = "in_in" if (s_in and d_in) else ("out_in" if d_in else ("in_out" if s_in else "ext_ext"))
         ev = {"id": r["id"], "time": r["time"], "ruleId": r["ruleId"],
               "ruleName": r["ruleName"], "destIp": r["destIp"], "destPort": r["destPort"],
-              "priority": r["priority"], "stage": _stage(r["ruleName"], r["ruleId"])}
+              "priority": r["priority"], "stage": _stage(r["ruleName"], r["ruleId"]),
+              "direction": direction}
         by_src.setdefault(r["srcIp"], []).append(ev)
     out = []
     for src, evs in by_src.items():
         if len(evs) < min_events:
             continue
         stages, ports, targets = [], [], []
+        dirs = {"out_in": 0, "in_in": 0, "in_out": 0, "ext_ext": 0}
         for e in evs:
+            dirs[e["direction"]] += 1
             if e["stage"] not in stages:
                 stages.append(e["stage"])
             try:
@@ -1415,7 +1422,9 @@ def chains(batch_id: int, window_hours: float = 24, min_events: int = 2):
         out.append({"srcIp": src, "first_time": first, "last_time": last,
                     "span_hours": span, "event_count": len(evs),
                     "stage_sequence": stages, "ports": ports,
-                    "port_jump": len(ports) >= 3, "targets": targets, "events": evs})
+                    "port_jump": len(ports) >= 3, "targets": targets, "events": evs,
+                    "dirs": dirs,
+                    "pure_third": dirs["ext_ext"] == len(evs) and len(evs) > 0})
     out.sort(key=lambda c: -c["event_count"])
     return {"chains": out, "total": len(out), "window_hours": window_hours,
             "min_events": min_events}
