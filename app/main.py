@@ -2237,6 +2237,87 @@ def llm_effect(batch_id: int):
     return r
 
 
+def _http_digest(s: dict):
+    """dptech 态势感知 HTTP 告警 → 紧凑摘要（确定性预处理）。
+    从 原始事件(syslog+JSON) 与 raw(CSV 行) 提取 method/URL/参数/请求体/响应状态+解码响应体/
+    请求头要点（token 仅标注存在不回显全文）/设备字段。解析失败返回 None。"""
+    import base64 as _b64
+    payload = str(s.get("payload") or "")
+    raw = str(s.get("raw") or "")
+    msg = {}
+
+    def _parse_syslog(text):
+        """syslog 前缀 + 内层 JSON → message dict。
+        态势感知导出含非法 JSON 转义（如 UA 的 \\( ），先清洗 \\ 后非合法转义字符的反斜杠。"""
+        start = text.find("{")
+        if start < 0:
+            return {}
+        seg = re.sub(r'\\(?!["\\/bfnrtu])', "", text[start:])
+        try:
+            return (json.loads(seg) or {}).get("message") or {}
+        except (ValueError, IndexError):
+            return {}
+
+    msg = _parse_syslog(payload)
+    if not msg:
+        try:
+            row0 = json.loads(raw) if raw else {}
+            msg = _parse_syslog(str(row0.get("原始事件") or ""))
+        except (ValueError, TypeError):
+            msg = {}
+    row = {}
+    try:
+        row = json.loads(raw) if raw else {}
+    except (ValueError, TypeError):
+        row = {}
+    if not msg and not row:
+        return None
+    lines = []
+    method = msg.get("method") or "?"
+    host = msg.get("httpHostname") or ""
+    url = msg.get("httpUrl") or ""
+    param = str(msg.get("httpUrlParam") or "")[:150]
+    lines.append("请求行: %s %s%s%s" % (method, host, url, ("?" + param) if param else ""))
+    lines.append("请求体: %s" % (msg.get("qBody") or row.get("请求Body") or "NULL"))
+    status = msg.get("httpStatus") or row.get("请求响应码") or ""
+    rbody_b64 = msg.get("rBody") or row.get("响应内容") or ""
+    rbody_show = rbody_b64[:80] + ("…" if len(rbody_b64) > 80 else "")
+    if rbody_b64:
+        try:
+            dec = _b64.b64decode(rbody_b64).decode("utf-8", errors="replace")
+            lines.append("响应: HTTP %s · rBody(base64解码): %s" % (status, dec[:220]))
+        except Exception:  # noqa: BLE001
+            lines.append("响应: HTTP %s · rBody(base64): %s" % (status, rbody_show))
+    else:
+        lines.append("响应: HTTP %s" % status)
+    heads = msg.get("qHeaders") or []
+    hmap = {}
+    for h in heads:
+        if isinstance(h, dict) and h.get("name"):
+            hmap[str(h["name"]).lower()] = str(h.get("value", ""))
+    pts = []
+    if hmap.get("authorization", "").lower().startswith("bearer "):
+        pts.append("Authorization: Bearer JWT(长度%d，疑似业务会话)" % len(hmap["authorization"]))
+    ck = hmap.get("cookie", "")
+    if ck:
+        pts.append("Cookie: 含access_token=%s · 含会话字段=%s" % ("access_token=" in ck, len(ck) > 200))
+    if hmap.get("referer"):
+        pts.append("Referer: %s" % hmap["referer"][:70])
+    if hmap.get("user-agent"):
+        pts.append("UA: %s" % hmap["user-agent"][:50])
+    if pts:
+        lines.append("请求头要点: " + " · ".join(pts))
+    extras = []
+    for k, label in (("dstAssetName", "目的资产"), ("vendor", "厂商"), ("devIp", "探针"), ("threattype", "威胁类型")):
+        v = msg.get(k)
+        if v not in (None, "", "NULL"):
+            extras.append("%s=%s" % (label, v))
+    if extras:
+        lines.append(" ".join(extras))
+    out = "\n".join(lines)[:900]
+    return out or None
+
+
 def _event_evidence(e: dict):
     """事件 → (samples, related, evidence_ids)。与 /api/events/{id} 详情同一取样口径"""
     try:
@@ -2248,6 +2329,12 @@ def _event_evidence(e: dict):
             (e["batch_id"], e["srcIp"], e["destIp"], e.get("destPort"), e["ruleId"]))
     except Exception:
         samples = []
+    samples = [dict(s) for s in samples]
+    for s in samples:  # v1.5.2：HTTP 告警确定性摘要，供 AI 看到被 500 字符截断丢失的关键字段
+        try:
+            s["http_digest"] = _http_digest(s)
+        except Exception:  # noqa: BLE001
+            s["http_digest"] = None
     try:
         related = json.loads(e.get("related_json") or "[]")
     except (TypeError, ValueError):

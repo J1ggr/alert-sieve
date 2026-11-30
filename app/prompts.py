@@ -73,7 +73,7 @@ evidence_refs 关口不变：没有证据支撑的横向/沦陷结论不允许�
 """
 
 PROMPT_VERSION = "v1.0"
-PROMPT_VERSION_V2 = "v2.3"
+PROMPT_VERSION_V2 = "v2.4"
 
 # 候选码码表（按 ruleId/ruleName 关键词匹配，取前 3 个；011600 兜底恒在）
 CODE_TABLE = [
@@ -131,7 +131,13 @@ def build_card(event: dict, samples: list, related: list) -> str:
     for s in (samples or [])[:5]:
         body = s.get("raw") or s.get("payload") or json.dumps(
             {k: s.get(k) for k in ("time", "srcIp", "destIp", "ruleName")}, ensure_ascii=False)
-        evidences.append("[载荷] %s" % body)
+        digest = s.get("http_digest")
+        if digest:
+            # v1.5.2：确定性 HTTP 摘要不截断（含 method/URL/参数/响应状态+解码体/请求头要点），
+            # 载荷原文短截——关键字段在 dptech syslog JSON 尾部，500 截断会全部丢失
+            evidences.append("[HTTP摘要]\n%s\n[载荷原文·截断] %s" % (digest, body[:300]))
+        else:
+            evidences.append("[载荷] %s" % body)
     for r in (related or [])[:3]:
         evidences.append("[关联] %s %s → %s (%s)" % (
             r.get("time", ""), r.get("ruleName", ""), r.get("destIp", ""),
@@ -142,7 +148,7 @@ def build_card(event: dict, samples: list, related: list) -> str:
             {k: event.get(k) for k in ("time", "srcIp", "destIp", "ruleId", "ruleName")},
             ensure_ascii=False))
     for i, ev in enumerate(evidences, start=1):
-        lines.append("E%d %s" % (i, _trunc(ev)))
+        lines.append("E%d %s" % (i, _trunc(ev, 1600)))
     lines.append("候选码：%s" % " / ".join(suggest_codes(event.get("ruleId", ""),
                                                         event.get("ruleName", ""))))
     return "\n".join(lines)
