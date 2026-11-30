@@ -262,8 +262,8 @@ button.prefill:hover{color:#B26A00}
         <option v-for="t in templates" :key="t.id" :value="t.id">#{{t.id}} {{t.name}}（{{t.grain}}）</option>
       </select>
       <button @click="tplNew()" title="手动新建导入模板">+ 新建模板</button>
-      <button @click="tplAiDraft" :disabled="!preview || aiBusy"
-        :title="preview ? '把表头列名与样例值交给 AI 自动生成映射草稿，向导中核对后保存' : '先选文件并点预览，AI 才能拿到列名与样例'">{{aiBusy?'AI 生成中…':'AI 自动生成模板'}}</button>
+      <button @click="tplAiDraft" :disabled="aiBusy"
+        title="选好告警文件后点这里：自动预览→把表头列名与样例值交给 AI 生成映射草稿，向导中核对后保存">{{aiBusy?'AI 生成中…':'AI 自动生成模板'}}</button>
       <input type="text" v-model="impName" placeholder="批次名，如：2026-11-26 日报审计" style="width:260px">
       <button class="primary" :disabled="!impFiles.length || impBusy" @click="doPreview">预览并确认映射</button>
     </div>
@@ -1734,7 +1734,7 @@ setup(){
   function parseMJ(t){try{return typeof t.mapping_json==='string'?JSON.parse(t.mapping_json||'{}'):(t.mapping_json||{});}catch(e){return {};}}
   async function loadTemplates(){try{templates.value=await api('/templates');}catch(e){templates.value=[];}}
   function tplName(id){const t=templates.value.find(x=>x.id===id);return t?t.name:('#'+id);}
-  function tplCols(t){const c=parseMJ(t).columns||{};return Object.entries(c).filter(([,v])=>v).map(([k,v])=>k+'→'+v).join('、')||'—';}
+  function tplCols(t){const c=parseMJ(t).columns||{};return Object.entries(c).filter(([,v])=>v).map(([k,v])=>v+'→'+k).join('、')||'—';}
   function tplVm(t){const m=parseMJ(t).value_maps||{};const s=m.severity||{};
     return Object.entries(s).map(([k,v])=>k+'→'+v).join('、')||'—';}
   function tplNew(){Object.assign(tplForm,{id:null,name:'',platform:'',grain:'alert',columns:{},value_maps:{}});
@@ -1742,7 +1742,11 @@ setup(){
     tplModal.value=true;}
   function tplEdit(t){const mj=parseMJ(t);
     Object.assign(tplForm,{id:t.id,name:t.name,platform:t.platform||'',grain:t.grain||'alert',
-      columns:{...(mj.columns||{})},value_maps:{...((mj.value_maps||{}).severity||{})}});
+      value_maps:{...((mj.value_maps||{}).severity||{})}});
+    /* 库内 {标准字段:源列} → 向导内存 {源列:标准字段}（反转） */
+    const cols={};
+    Object.entries(mj.columns||{}).forEach(([std,src])=>{if(src)cols[src]=std;});
+    tplForm.columns=cols;
     if(!Object.keys(tplForm.columns).length)stdFields.forEach(f=>tplForm.columns[f]=f);
     tplModal.value=true;}
   function tplFromPreview(){
@@ -1764,17 +1768,26 @@ setup(){
     const entries=Object.entries(tplForm.value_maps).map(([k,val])=>[k===oldK?newK:k,val]);
     Object.keys(tplForm.value_maps).forEach(k=>delete tplForm.value_maps[k]);
     entries.forEach(([k,val])=>tplForm.value_maps[k]=val);}
-  /* v1.5：AI 自动生成模板草稿（LLM 只出草稿，人工在向导核对后保存） */
+  /* v1.5：AI 自动生成模板草稿（LLM 只出草稿，人工在向导核对后保存）
+     v1.5.2：未预览时自动串联 doPreview——选好文件一键直达草稿 */
   const aiBusy=ref(false);
   async function tplAiDraft(){
-    if(!preview.value){toast('请先选文件并点「预览并确认映射」，AI 需要列名与样例值','err');return;}
+    if(aiBusy.value)return;
+    if(!impFiles.value.length){toast('请先选择告警 CSV 文件，AI 需要列名与样例值','err');return;}
+    if(!preview.value){
+      await doPreview();
+      if(!preview.value)return;
+    }
     aiBusy.value=true;
     try{
       const d=await api('/templates/ai_draft',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({columns:preview.value.columns,sample_rows:preview.value.sample_rows})});
       const g=d.draft||{};
+      /* AI 返回 {标准字段:源列}，向导内存约定 {源列:标准字段}——此处反转 */
+      const aiCols={};
+      Object.entries(g.columns||{}).forEach(([std,src])=>{if(src)aiCols[src]=std;});
       Object.assign(tplForm,{id:null,name:g.name||'',platform:g.platform||'',grain:g.grain||'alert',
-        columns:{...(g.columns||{})},value_maps:{...(g.value_maps||{})}});
+        columns:aiCols,value_maps:{...(g.value_maps||{})}});
       (preview.value.columns||[]).forEach(c=>{if(!(c in tplForm.columns))tplForm.columns[c]='';});
       Object.keys(mapEdit).forEach(k=>delete mapEdit[k]);
       Object.assign(mapEdit,g.columns||{});
@@ -1788,7 +1801,10 @@ setup(){
   }
   async function tplSave(){
     if(!tplForm.name.trim()){toast('请填写模板名','err');return;}
-    const mj={columns:{...tplForm.columns},value_maps:{severity:{...tplForm.value_maps}}};
+    /* 向导内存 {源列:标准} → 库内契约 {标准字段:源列}（反转） */
+    const cols={};
+    Object.entries(tplForm.columns).forEach(([src,std])=>{if(std)cols[std]=src;});
+    const mj={columns:cols,value_maps:{severity:{...tplForm.value_maps}}};
     try{
       const opt={method:tplForm.id?'PUT':'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({name:tplForm.name.trim(),platform:tplForm.platform,grain:tplForm.grain,mapping_json:mj})};
