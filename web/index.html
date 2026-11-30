@@ -2073,6 +2073,32 @@ app.component('ev-detail-body',{
       <span style="flex:1"></span>
       <button class="mini" @click="$emit('open-full')">打开完整详情 ↓</button>
     </div>
+    <div v-if="d.ctx" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px">
+      <b>研判上下文</b>
+      <div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="tag" :class="d.ctx.direction==='内→内'?'p1':(d.ctx.direction==='外→内'?'p0':'plain')">{{d.ctx.direction}}</span>
+        <span class="sub">zone：{{d.ctx.src_zone}} → {{d.ctx.dest_zone}}</span>
+        <span class="tag p1" v-if="d.ctx.port_anomaly!=null" :title="'目标台账端口画像中未开放该端口'">⚠ 端口异常 {{d.ctx.port_anomaly}}</span>
+        <span class="sub" v-else-if="d.ctx.dest_asset&&d.ctx.dest_asset.ports">端口画像匹配 ✓</span>
+        <span class="sub" v-if="d.ctx.same_dst_srcs">该目标本批次被 {{d.ctx.same_dst_srcs}} 个源命中</span>
+      </div>
+      <div class="mono" style="margin-top:4px">{{d.srcIp}}:{{d.srcPort}} → {{d.destIp}}:{{d.destPort}}</div>
+      <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center" v-if="d.ctx.dest_asset">
+        <span class="sub">目的资产：</span>
+        <span class="tag" :class="d.ctx.dest_asset.assetClass==='core'?'p0':'p2'">{{d.ctx.dest_asset.assetClass}}</span>
+        <span>{{d.ctx.dest_asset.name||'未命名'}}</span>
+        <span class="tag plain">{{d.ctx.dest_asset.zone||'未分区'}}</span>
+        <span class="sub" v-if="d.ctx.dest_asset.level">{{d.ctx.dest_asset.level}}</span>
+        <span class="sub" v-if="d.ctx.dest_asset.owner">责任人 {{d.ctx.dest_asset.owner}}</span>
+        <span class="mono sub" v-if="d.ctx.dest_asset.ports">开放端口 {{d.ctx.dest_asset.ports}}</span>
+      </div>
+      <div style="margin-top:4px" class="sub" v-if="d.ctx.src_internal&&!d.ctx.src_registered">⚠ 攻击源为内网 IP 但未登记资产台账——横向移动候选信号</div>
+      <div v-if="d.ctx.iocs.length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="sub">IOC：</span>
+        <span class="tag mono" :class="i.source==='AI'?'p2':'plain'" v-for="(i,ix) in d.ctx.iocs" :key="ix" :title="'来源 '+i.source">{{i.type}}:{{i.value}}</span>
+      </div>
+      <div class="sub" style="margin-top:4px">工单：{{d.workflow||'待研判'}} · 聚合命中 {{d.hitCount}} 次 · severity={{d.severity}}</div>
+    </div>
     <div v-if="d.llm_reason" style="margin-top:6px;white-space:pre-wrap">{{d.llm_reason}}</div>
     <div v-if="refs.length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       <span class="sub">引用证据：</span>

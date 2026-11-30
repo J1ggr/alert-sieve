@@ -1143,6 +1143,51 @@ def event_detail(eid: int):
         e["related"] = json.loads(e.get("related_json") or "[]")
     except (TypeError, ValueError):
         e["related"] = []
+    # v1.5.2 研判上下文：方向 / 资产归属 / 端口画像比对 / IOC / 同目标攻击面
+    ents = _asset_entries_cached()
+    s_in = _is_internal(e["srcIp"], ents)
+    d_in = _is_internal(e["destIp"], ents)
+    da = _match_asset(e["destIp"], ents) or {}
+    sa = _match_asset(e["srcIp"], ents) or {}
+    direction = "内→内" if (s_in and d_in) else ("外→内" if d_in else ("内→外" if s_in else "外→外"))
+    port_anomaly = None
+    prof = da.get("ports_map") or {}
+    if prof:
+        try:
+            hp = int(float(e["destPort"]))
+            if hp not in prof:
+                port_anomaly = hp
+        except (TypeError, ValueError):
+            pass
+    ioc_rows = db.query("SELECT DISTINCT type,value FROM iocs WHERE event_id=? LIMIT 20", (eid,))
+    iocs_out = [{"type": r["type"], "value": r["value"], "source": "AI"} for r in ioc_rows]
+    seen_ioc = {(i["type"], i["value"].lower()) for i in iocs_out}
+    for s in samples[:5]:  # 载荷确定性提取补充（正则 IOC 按批次存储无 event_id，现场跑保持同源）
+        for t, vals in iocs.extract(s.get("payload", "")).items():
+            for v in vals:
+                if (t, v.lower()) not in seen_ioc:
+                    seen_ioc.add((t, v.lower()))
+                    iocs_out.append({"type": t, "value": v, "source": "载荷"})
+    iocs_out = iocs_out[:20]
+    same_dst_srcs = db.query_one(
+        "SELECT COUNT(DISTINCT srcIp) AS c FROM events WHERE batch_id=? AND destIp=?",
+        (e["batch_id"], e["destIp"]))["c"]
+    e["ctx"] = {
+        "direction": direction,
+        "src_zone": (sa.get("zone") or ("内" if s_in else "外")),
+        "dest_zone": (da.get("zone") or ("内" if d_in else "外")),
+        "dest_asset": None if not da else {
+            "name": da.get("name", ""), "zone": da.get("zone", ""),
+            "assetClass": da.get("assetClass", ""), "level": da.get("level", ""),
+            "owner": da.get("owner", ""),
+            "ports": ",".join("%d/%s" % (p, proto) if proto else str(p)
+                              for p, proto in sorted(prof.items())) if prof else ""},
+        "src_registered": bool(sa),
+        "src_internal": s_in,
+        "port_anomaly": port_anomaly,
+        "iocs": iocs_out,
+        "same_dst_srcs": same_dst_srcs,
+    }
     return e
 
 
