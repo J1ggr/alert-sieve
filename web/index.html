@@ -387,6 +387,11 @@ button.prefill:hover{color:#B26A00}
       <button class="primary" @click="doBulk('confirmed')">批量确认</button>
       <button @click="doBulk('false_positive')">批量误报</button>
       <button @click="doBulk('workflow:已处置')">批量流转「已处置」</button>
+      <button @click="aiJudgeChecked" :disabled="aiSelBusy" title="把勾选的事件批量交给 LLM 研判（后台执行，完成自动刷新）">🤖 AI 研判已选（{{evCheckedCount}}）</button>
+      <template v-if="aiSelJob">
+        <span class="sub">AI 任务 {{aiSelJob.id}}：<span class="tag" :class="aiSelJob.status==='done'?'p2':aiSelJob.status==='failed'?'p0':'undone'">{{aiSelJob.statusText}}</span> {{aiSelJob.message}}</span>
+        <span v-if="aiSelJob.status==='running'||aiSelJob.status==='pending'" style="width:120px;height:6px;background:#E5E9EF;border-radius:3px;overflow:hidden;display:inline-block"><i :style="{width:((aiSelJob.progress||0)*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></span>
+      </template>
       <button @click="clearEvChecked">取消选择</button>
     </div>
     <table v-if="events.length"><thead><tr>
@@ -464,6 +469,24 @@ button.prefill:hover{color:#B26A00}
         </div>
       </div>
       <p class="sub" v-else-if="wfSel&&!wfSel.history.length" style="margin-top:6px">暂无流转历史</p>
+    </div>
+    <!-- v1.5.2：AI 研判结果区块（数据来自 openEventById 拉取的 evSel 全字段） -->
+    <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:12px">
+      <b>🤖 AI 研判结果</b>
+      <template v-if="evSel.llm_judged_at">
+        <div style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <span class="tag llmtag" :class="evLlmTag().cls">{{evLlmTag().text}}</span>
+          <span v-if="evSel.llm_confidence!=null">置信度 <b class="mono">{{evSel.llm_confidence}}%</b></span>
+          <span v-if="evSel.llm_kill_chain" class="stage-tag" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'#64748B'}">杀伤链·{{evSel.llm_kill_chain}}</span>
+        </div>
+        <div v-if="evSel.llm_reason" style="margin-top:6px;white-space:pre-wrap">{{evSel.llm_reason}}</div>
+        <div v-if="evLlmRefs().length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <span class="sub">引用证据：</span>
+          <span class="tag plain mono" v-for="r in evLlmRefs()" :key="r">{{r}}</span>
+        </div>
+        <p class="sub" style="margin-top:6px">判定时间 {{evSel.llm_judged_at}}<span v-if="evSel.llm_prompt_version"> · prompt v{{evSel.llm_prompt_version}}</span></p>
+      </template>
+      <p class="sub" v-else style="margin-top:6px">该事件尚未 AI 研判（可在列表勾选后批量研判，或在研判模式进卡预审）</p>
     </div>
     <dl class="detail-grid">
       <dt>时间</dt><dd class="mono">{{evSel.time}}</dd>
@@ -1724,6 +1747,51 @@ setup(){
       if(evSel.value)loadWorkflow(evSel.value.id);
     }catch(e){toast(e.message,'err');}}
 
+  /* v1.5.2 批量栏：AI 研判已选（独立轮询，与总览 aiBatchJob/pollLlmJob 互不干扰） */
+  const aiSelBusy=ref(false); const aiSelJob=ref(null); let aiSelTimer=null;
+  async function aiJudgeChecked(){
+    const ids=Object.keys(evChecked).filter(k=>evChecked[k]).map(Number);
+    if(!ids.length)return;
+    if(!llmCfg.enabled){toast('先在运营中心启用 LLM','warn');return;}
+    if(aiSelBusy.value){toast('已有 AI 研判任务在跑，等它完成','warn');return;}
+    aiSelBusy.value=true;
+    try{
+      const d=await api('/llm/judge_events',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ids:ids})});
+      aiSelJob.value={id:d.job_id,status:'pending',progress:0,message:'排队 '+d.total+' 条',statusText:'排队'};
+      toast('已选 '+ids.length+' 条事件的 AI 研判任务已启动（后台执行，完成自动刷新列表）','ok');
+      pollAiSelJob(d.job_id);
+    }catch(e){toast('启动失败：'+e.message,'err');aiSelBusy.value=false;}
+  }
+  async function pollAiSelJob(jid){
+    clearTimeout(aiSelTimer);
+    try{
+      const j=await api('/jobs/'+jid);
+      aiSelJob.value={...j,id:jid,statusText:{pending:'排队',running:'运行中',done:'完成',failed:'失败'}[j.status]||j.status};
+      if(j.status==='done'||j.status==='failed'){
+        aiSelBusy.value=false;
+        await loadEvents();
+        loadAiEffect();
+        toast(j.status==='done'?('AI 研判已选完成：'+j.message):('AI 研判已选失败：'+j.message),
+          j.status==='done'?'ok':'err');
+        return;
+      }
+      aiSelTimer=setTimeout(()=>pollAiSelJob(jid),2000);
+    }catch(e){aiSelTimer=setTimeout(()=>pollAiSelJob(jid),3000);}
+  }
+  /* v1.5.2 详情卡：AI 研判结果取字段辅助（只读 evSel，不另发请求） */
+  function evLlmTag(){
+    const s=evSel.value&&evSel.value.llm_suggestion;
+    if(s==='threat')return{cls:'llm-threat',text:'AI✓ 确证威胁'};
+    if(s==='false_positive')return{cls:'llm-fp',text:'AI✗ 误报'};
+    return{cls:'llm-unc',text:'AI? 待复核'};
+  }
+  function evLlmRefs(){
+    const s=evSel.value&&evSel.value.llm_evidence_refs;
+    if(!s)return[];
+    try{const a=JSON.parse(s);return Array.isArray(a)?a:[];}catch(e){return[];}
+  }
+
   /* ---------- 二期：攻击链 ---------- */
   const STAGE_COLORS={侦察:'#1F6FB8',利用:'#E8913A',驻留:'#7C5CBF',C2:'#C0392B',影响:'#8C2F39',观察:'#64748B'};
   const STAGE_ORDER=['侦察','利用','驻留','C2','影响','观察'];
@@ -1883,6 +1951,7 @@ setup(){
     aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
     WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
+    aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,
     toasts};
 }

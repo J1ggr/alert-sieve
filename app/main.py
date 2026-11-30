@@ -2353,6 +2353,46 @@ def llm_judge_batch(payload: dict):
     return {"job_id": job_id, "total": len(ids), "scope": scope}
 
 
+@app.post("/api/llm/judge_events")
+def llm_judge_events(payload: dict):
+    """v1.5.2 事件看板勾选研判：对任意 1~N 条事件（可跨批次）启动 LLM 判定后台任务"""
+    ids = payload.get("ids")
+    if not isinstance(ids, list) or not ids:
+        raise HTTPException(400, "ids 不能为空。下一步：POST /api/events/list 查看事件，"
+                                 "勾选后以 {\"ids\":[事件ID,...]} 提交")
+    # 去重 + 仅保留正整数（兼容前端传来的浮点整数值）
+    cleaned = []
+    seen = set()
+    for x in ids:
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or \
+                (isinstance(x, float) and not x.is_integer()) or int(x) <= 0:
+            continue
+        xi = int(x)
+        if xi not in seen:
+            seen.add(xi)
+            cleaned.append(xi)
+    if not cleaned:
+        raise HTTPException(400, "ids 必须全为正整数。下一步：检查勾选项，"
+                                 "以 {\"ids\":[事件ID,...]} 格式重新提交")
+    if not llm.get_cfg().get("enabled"):
+        raise HTTPException(400, "LLM 未启用。下一步：运营中心保存 llm_config 并开启 enabled")
+    ph = ",".join("?" * len(cleaned))
+    rows = db.query("SELECT id,batch_id FROM events WHERE id IN (%s)" % ph, tuple(cleaned))
+    found = {r["id"]: r["batch_id"] for r in rows}
+    valid = [i for i in cleaned if i in found]
+    if not valid:
+        raise HTTPException(404, "所选事件均不存在。下一步：GET /api/events?batch_id=... 确认事件 ID 后重试")
+    batch_id = found[valid[0]]  # 仅作 job 记录用，任务本身可跨批次
+    job_id = db.execute("INSERT INTO jobs(kind,status,progress,message,created_at,batch_id) "
+                        "VALUES('llm_batch','pending',0,'排队 %d 条',?,?)" % len(valid),
+                        (db.now_iso(), batch_id))
+    db.audit("llm_batch_start", "batch:%s" % batch_id,
+             {"scope": "manual", "total": len(valid), "ids": valid, "job_id": job_id})
+    threading.Thread(target=_run_llm_batch, daemon=True,
+                     args=(batch_id, job_id, valid, "manual")).start()
+    return {"job_id": job_id, "total": len(valid)}
+
+
 def _run_llm_batch(batch_id, job_id, ids, scope):
     total = len(ids)
     done = auto = gate_fail = 0
