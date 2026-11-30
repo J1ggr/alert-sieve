@@ -33,8 +33,6 @@ nav a .kbdhint{font-size:11px;opacity:.75;margin-left:4px}
 .subtabs a .n{font-size:11px;opacity:.8;margin-left:3px}
 .clickable{cursor:pointer}
 .clickable:hover{filter:brightness(1.12);text-decoration:underline}
-@keyframes aiflash{0%,100%{background:transparent}45%{background:rgba(76,141,255,.16)}}
-.flash-ai{animation:aiflash 1.2s ease 2}
 main{padding:20px 24px;max-width:1500px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
 .card h3{font-size:15px;margin-bottom:12px;color:var(--ink)}
@@ -416,8 +414,37 @@ button.prefill:hover{color:#B26A00}
           <td class="mono">{{e.srcIp}}:{{e.srcPort}} → {{e.destIp}}:{{e.destPort}}</td>
           <td>{{e.hitCount}}</td>
           <td><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span>
-            <template v-if="llmTag(e)"><span class="tag llmtag clickable" :class="llmTag(e).cls" :title="'点击查看 AI 研判详情'" @click.stop="openAiDetail(e)">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
+            <template v-if="llmTag(e)"><span class="tag llmtag clickable" :class="llmTag(e).cls" :title="'点击展开/收起 AI 研判结果'" @click.stop="aiToggle(e)">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
           <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
+        </tr>
+        <tr v-if="evAiOpen[e.id]" class="expandrow">
+          <td :colspan="mergeMode?11:10">
+            <div v-if="evAiLoading[e.id]" class="sub" style="padding:8px">AI 研判数据加载中…</div>
+            <template v-else-if="evAiData[e.id]&&evAiData[e.id].llm_judged_at">
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <b>🤖 AI 研判结果</b>
+                <span class="tag llmtag" :class="evLlmTag(evAiData[e.id]).cls">{{evLlmTag(evAiData[e.id]).text}}<template v-if="evAiData[e.id].llm_confidence!=null"> {{evAiData[e.id].llm_confidence}}%</template></span>
+                <span v-if="evAiData[e.id].llm_kill_chain" class="stage-tag" :style="{background:STAGE_COLORS[evAiData[e.id].llm_kill_chain]||'#64748B'}">杀伤链·{{evAiData[e.id].llm_kill_chain}}</span>
+                <span class="sub">判定 {{evAiData[e.id].llm_judged_at}}<span v-if="evAiData[e.id].llm_prompt_version"> · prompt v{{evAiData[e.id].llm_prompt_version}}</span></span>
+                <span style="flex:1"></span>
+                <button class="mini" @click="openEvent(e)">打开完整详情 ↓</button>
+              </div>
+              <div v-if="evAiData[e.id].llm_reason" style="margin-top:6px;white-space:pre-wrap">{{evAiData[e.id].llm_reason}}</div>
+              <div v-if="evLlmRefs(evAiData[e.id]).length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <span class="sub">引用证据：</span>
+                <span class="tag plain mono" v-for="r in evLlmRefs(evAiData[e.id])" :key="r">{{r}}</span>
+              </div>
+              <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+                <button class="mini primary" @click="aiJudgeRow(e,'confirmed')">✓ 确认威胁</button>
+                <button class="mini" @click="aiJudgeRow(e,'false_positive')">✕ 标记误报</button>
+                <button class="mini" v-if="evAiData[e.id].verdict" @click="doUndo(e.id)">撤销处置</button>
+                <span class="sub" v-if="evAiData[e.id].verdict">当前处置：{{verdictText(evAiData[e.id])}}（处置后此条即时更新）</span>
+              </div>
+            </template>
+            <div v-else class="sub" style="padding:4px 0">
+              该事件尚未 AI 研判——勾选本行后点上方「🤖 AI 研判已选」，或在研判模式进卡预审。
+            </div>
+          </td>
         </tr>
         <tr v-if="evExpanded[e.id]" class="expandrow">
           <td :colspan="mergeMode?11:10">
@@ -450,7 +477,7 @@ button.prefill:hover{color:#B26A00}
   <div class="card" v-if="evSel">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
       <h3 style="margin:0">事件详情 #{{evSel.id}} <span class="tag" :class="prioClass(evSel)">{{evSel.priority}} {{PRIOS[evSel.priority]}}</span> <span class="mono" style="font-size:22px;color:var(--brand)">{{evSel.score}} 分</span>
-        <template v-if="llmTag(evSel)"><span class="tag llmtag" :class="llmTag(evSel).cls" title="LLM 建议判定">{{llmTag(evSel).text}}<template v-if="evSel.llm_confidence!=null"> {{evSel.llm_confidence}}%</template></span></template></h3>
+        <template v-if="llmTag(evSel)"><span class="tag llmtag" :class="llmTag(evSel).cls" title="LLM 建议判定（详见下方 AI 研判结果）">{{llmTag(evSel).text}}<template v-if="evSel.llm_confidence!=null"> {{evSel.llm_confidence}}%</template></span></template></h3>
       <div style="display:flex;gap:8px">
         <button class="primary" @click="judge(evSel,'confirmed')">确认威胁 <span class="kbd">E</span></button>
         <button @click="judge(evSel,'false_positive')">标记误报 <span class="kbd">F</span></button>
@@ -475,18 +502,18 @@ button.prefill:hover{color:#B26A00}
       <p class="sub" v-else-if="wfSel&&!wfSel.history.length" style="margin-top:6px">暂无流转历史</p>
     </div>
     <!-- v1.5.2：AI 研判结果区块（数据来自 openEventById 拉取的 evSel 全字段） -->
-    <div id="ai-verdict-block" :class="{'flash-ai':aiFlash}" style="margin-top:10px;border-top:1px dashed var(--line);padding-top:12px;border-radius:6px">
+    <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:12px">
       <b>🤖 AI 研判结果</b>
       <template v-if="evSel.llm_judged_at">
         <div style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <span class="tag llmtag" :class="evLlmTag().cls">{{evLlmTag().text}}</span>
+          <span class="tag llmtag" :class="evLlmTag(evSel).cls">{{evLlmTag(evSel).text}}</span>
           <span v-if="evSel.llm_confidence!=null">置信度 <b class="mono">{{evSel.llm_confidence}}%</b></span>
           <span v-if="evSel.llm_kill_chain" class="stage-tag" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'#64748B'}">杀伤链·{{evSel.llm_kill_chain}}</span>
         </div>
         <div v-if="evSel.llm_reason" style="margin-top:6px;white-space:pre-wrap">{{evSel.llm_reason}}</div>
-        <div v-if="evLlmRefs().length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <div v-if="evLlmRefs(evSel).length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <span class="sub">引用证据：</span>
-          <span class="tag plain mono" v-for="r in evLlmRefs()" :key="r">{{r}}</span>
+          <span class="tag plain mono" v-for="r in evLlmRefs(evSel)" :key="r">{{r}}</span>
         </div>
         <p class="sub" style="margin-top:6px">判定时间 {{evSel.llm_judged_at}}<span v-if="evSel.llm_prompt_version"> · prompt v{{evSel.llm_prompt_version}}</span></p>
       </template>
@@ -1364,20 +1391,21 @@ setup(){
       loadWorkflow(id);
     }catch(e){toast(e.message,'err');}
   }
-  /* v1.5.2：点列表 AI 标签 → 打开详情并滚动定位到 AI 研判结果区块（高亮闪烁） */
-  const aiFlash=ref(false);
-  async function openAiDetail(e){
-    await openEventById(e.id);
-    await nextTick();
-    await new Promise(r=>setTimeout(r,80));
-    const el=document.getElementById('ai-verdict-block');
-    if(el){
-      el.scrollIntoView({behavior:'smooth',block:'center'});
-      aiFlash.value=false;
-      requestAnimationFrame(()=>{aiFlash.value=true;setTimeout(()=>{aiFlash.value=false;},2600);});
-    } else {
-      window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
+  /* v1.5.2：点列表 AI 标签 → 事件行正下方就地展开 AI 研判结果（懒加载单条详情，缓存复用） */
+  const evAiOpen=reactive({}); const evAiData=reactive({}); const evAiLoading=reactive({});
+  function aiToggle(e){
+    if(evAiOpen[e.id]){delete evAiOpen[e.id];return;}
+    evAiOpen[e.id]=true;
+    if(!evAiData[e.id]){
+      evAiLoading[e.id]=true;
+      api('/events/'+e.id).then(d=>{evAiData[e.id]=d;})
+        .catch(err=>{toast(err.message,'err');delete evAiOpen[e.id];})
+        .finally(()=>{delete evAiLoading[e.id];});
     }
+  }
+  async function aiJudgeRow(e,verdict){
+    await judge(e,verdict);
+    try{evAiData[e.id]=await api('/events/'+e.id);}catch(err){}
   }
 
   /* ---------- 判定 / 撤销 ---------- */
@@ -1798,15 +1826,15 @@ setup(){
       aiSelTimer=setTimeout(()=>pollAiSelJob(jid),2000);
     }catch(e){aiSelTimer=setTimeout(()=>pollAiSelJob(jid),3000);}
   }
-  /* v1.5.2 详情卡：AI 研判结果取字段辅助（只读 evSel，不另发请求） */
-  function evLlmTag(){
-    const s=evSel.value&&evSel.value.llm_suggestion;
+  /* v1.5.2 AI 研判结果取字段辅助（参数化：详情卡传 evSel，行内展开传 evAiData[id]） */
+  function evLlmTag(d){
+    const s=(d||{}).llm_suggestion;
     if(s==='threat')return{cls:'llm-threat',text:'AI✓ 确证威胁'};
     if(s==='false_positive')return{cls:'llm-fp',text:'AI✗ 误报'};
     return{cls:'llm-unc',text:'AI? 待复核'};
   }
-  function evLlmRefs(){
-    const s=evSel.value&&evSel.value.llm_evidence_refs;
+  function evLlmRefs(d){
+    const s=(d||{}).llm_evidence_refs;
     if(!s)return[];
     try{const a=JSON.parse(s);return Array.isArray(a)?a:[];}catch(e){return[];}
   }
@@ -1970,7 +1998,7 @@ setup(){
     aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
     WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
-    aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,aiFlash,openAiDetail,
+    aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiOpen,evAiData,evAiLoading,aiToggle,aiJudgeRow,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,
     toasts};
 }
