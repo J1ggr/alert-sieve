@@ -346,7 +346,7 @@ button.prefill:hover{color:#B26A00}
       <button class="primary" style="margin-top:10px" :disabled="assetBusy" @click="assetApply">确认导入（{{fmt(assetDraft.items_total)}} 条）→ 写入资产表</button>
     </div>
     <p class="sub" style="margin-top:10px">或粘贴 JSON（一行多 IP 请拆多条；zone: office/server/dmz/iot/unknown）：</p>
-    <p class="sub"><code class="mono">[{"type":"ip","value":"10.1.1.5","name":"数据库","zone":"server","level":"核心","owner":"运维部","assetClass":"core","ports":"22/ssh,3306/mysql"},{"type":"cidr","value":"10.10.0.0/16","name":"服务器区","zone":"server","level":"核心"}]</code></p>
+    <p class="sub"><code class="mono">[{"type":"ip","value":"203.0.113.5","name":"数据库","zone":"server","level":"核心","owner":"运维部","assetClass":"core","ports":"22/ssh,3306/mysql"},{"type":"cidr","value":"198.51.100.0/24","name":"服务器区","zone":"server","level":"核心"}]</code></p>
     <textarea v-model="assetJson" placeholder='粘贴资产 JSON 数组...'></textarea>
     <button class="primary" style="margin-top:8px" :disabled="!assetJson.trim()" @click="importAssets">导入资产</button>
     <div style="margin-top:14px" v-if="assets.length">
