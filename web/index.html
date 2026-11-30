@@ -710,8 +710,8 @@ button.prefill:hover{color:#B26A00}
       <div class="filterbar" style="margin-bottom:8px">
         <input type="search" v-model="chainQ" placeholder="搜索 IP 子串过滤组与链" style="width:200px">
         <label class="sw"><input type="checkbox" v-model="chainAll"> 展开全部</label>
-        <label class="sw"><input type="checkbox" v-model="chainHideThird"> 隐藏纯第三方链</label>
-        <span class="sub">{{chainGroups.length}} 组 / {{chainsFiltered.length}} 链<span v-if="chainsThirdCount">（已隐藏第三方 {{chainsThirdCount}}）</span></span>
+        <label class="sw"><input type="checkbox" v-model="chainHideThird"> 隐藏外→外攻击链</label>
+        <span class="sub">{{chainGroups.length}} 组 / {{chainsFiltered.length}} 链<span v-if="chainsThirdCount">（已隐藏外→外 {{chainsThirdCount}}）</span></span>
       </div>
       <div class="chainlist" v-if="chainGroups.length">
         <div v-for="g in chainGroups" :key="g.key" class="chaingroup" :class="{open:chainExpanded(g)}">
