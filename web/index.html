@@ -376,9 +376,9 @@ button.prefill:hover{color:#B26A00}
     <div class="filterbar">
       <label>优先级</label><select v-model="evFilter.priority" style="width:100px"><option value="">全部</option><option>P0</option><option>P1</option><option>P2</option></select>
       <label>处置状态</label><select v-model="evFilter.verdict" style="width:130px"><option value="">全部</option><option value="unhandled">未处置</option><option value="confirmed">已确认</option><option value="false_positive">误报</option></select>
-      <label>判定来源</label><select v-model="evFilter.src" style="width:150px" @change="loadEvents"><option value="">全部</option><option value="llm_pending">仅 LLM 待复核</option><option value="llm">LLM 相关</option></select>
-      <input type="search" v-model="evFilter.q" placeholder="搜索 IP / 规则名 / 关键词" style="width:240px" @keyup.enter="loadEvents">
-      <button class="primary" @click="loadEvents">查询</button>
+      <label>判定来源</label><select v-model="evFilter.src" style="width:150px" @change="evGo(1)"><option value="">全部</option><option value="llm_pending">仅 LLM 待复核</option><option value="llm">LLM 相关</option></select>
+      <input type="search" v-model="evFilter.q" placeholder="搜索 IP / 规则名 / 关键词" style="width:240px" @keyup.enter="evGo(1)">
+      <button class="primary" @click="evGo(1)">查询</button>
       <button @click="go('triage')">进入研判模式 ★</button>
     </div>
     <div class="ai-sumbar" v-if="!mergeMode">
@@ -459,7 +459,16 @@ button.prefill:hover{color:#B26A00}
           </td>
         </tr>
       </template></tbody></table>
-    <div v-else class="empty"><div class="big">🗂️</div><p>没有符合条件的事件</p>
+    <div class="filterbar" style="margin-top:10px" v-if="events.length && evTotal>evPageSize">
+      <button :disabled="evPage<=1" @click="evGo(evPage-1)">← 上一页</button>
+      <span>第 <b class="mono">{{evPage}}</b> / {{evPages}} 页 · 共 <b class="mono">{{fmt(evTotal)}}</b> 条</span>
+      <button :disabled="evPage>=evPages" @click="evGo(evPage+1)">下一页 →</button>
+      <span class="sub">跳至</span>
+      <input type="number" min="1" :max="evPages" v-model.number="evPageJump" @change="evGo(evPageJump)" style="width:70px">
+      <span class="sub">页</span>
+    </div>
+    <div v-if="events.length && evTotal && evTotal<=evPageSize" class="sub" style="margin-top:10px">共 {{fmt(evTotal)}} 条</div>
+    <div v-if="!events.length" class="empty"><div class="big">🗂️</div><p>没有符合条件的事件</p>
       <button class="primary" @click="go('import')">下一步：去导入告警数据</button></div>
   </div>
   <div class="card" id="ev-detail-card" v-if="evSel">
@@ -696,7 +705,8 @@ button.prefill:hover{color:#B26A00}
   <div class="row" style="align-items:flex-start">
     <div class="card" style="width:430px;flex:none">
       <h3>攻击链列表 <span class="sub">按源 IP 前缀分组折叠 · 组内按事件数降序</span></h3>
-      <p class="sub" style="margin:0 0 8px">聚合口径：<b>链 = 同一个攻击发起方（源IP）在本批次的全部告警</b>按时间串接；组 = 源 IP 所在 C 段。链条目中的「攻击源」是发起方，「被攻击目标」是它命中过的<b>目的 IP 列表</b>（不是同类攻击源）。</p>
+      <p class="sub" style="margin:0 0 8px">聚合口径：<b>链 = 同一个攻击发起方（源IP）在本批次的全部告警</b>按时间串接；组 = 源 IP 所在 C 段。链条目中的「攻击源」是发起方，「被攻击目标」是它命中过的<b>目的 IP 列表</b>（不是同类攻击源）。
+      若某些外网目的属己方公网段编址资产，录入资产台账后方向判定会自动修正（外→外 → 外→内）。</p>
       <div class="filterbar" style="margin-bottom:8px">
         <input type="search" v-model="chainQ" placeholder="搜索 IP 子串过滤组与链" style="width:200px">
         <label class="sw"><input type="checkbox" v-model="chainAll"> 展开全部</label>
@@ -1330,6 +1340,9 @@ setup(){
   }
   /* v1.5.1 批次合并查看 */
   const chkBatch=reactive({});
+  const evPage=ref(1); const evPageSize=100; const evTotal=ref(0);
+  const evPages=computed(()=>Math.max(1,Math.ceil(evTotal.value/evPageSize)));
+  const evPageJump=ref(1);
   const mergeMode=ref(false); const mergeIds=ref([]); const mergeNames=ref({});
   const batchSelCount=computed(()=>Object.values(chkBatch).filter(Boolean).length);
   function clearBatchChk(){Object.keys(chkBatch).forEach(k=>delete chkBatch[k]);}
@@ -1358,25 +1371,25 @@ setup(){
   async function loadEvents(){
     if(!batchId.value && !mergeMode.value)return;
     try{
-      const p=new URLSearchParams({limit:200,offset:0});
+      const p=new URLSearchParams({limit:evPageSize,offset:(evPage.value-1)*evPageSize});
       if(mergeMode.value && mergeIds.value.length){
         p.set('batch_ids',mergeIds.value.join(','));
       } else {
         p.set('batch_id',batchId.value);
       }
       if(evFilter.priority)p.set('priority',evFilter.priority);
-      if(evFilter.verdict&&evFilter.verdict!=='unhandled')p.set('verdict',evFilter.verdict);
+      if(evFilter.verdict)p.set('verdict',evFilter.verdict==='unhandled'?'_none':evFilter.verdict);
+      if(evFilter.src)p.set('source',evFilter.src);
       if(evFilter.q)p.set('q',evFilter.q);
       const d=await api('/events?'+p.toString());
       let rows=d.rows||[];
+      evTotal.value=d.total||0;
       if(d.batch_names && Object.keys(d.batch_names).length)mergeNames.value=d.batch_names;
-      if(evFilter.verdict==='unhandled')rows=rows.filter(e=>!e.verdict);
-      if(evFilter.src==='llm_pending')rows=rows.filter(e=>String(e.verdict_source||'').startsWith('llm')&&!e.verdict);
-      else if(evFilter.src==='llm')rows=rows.filter(e=>String(e.verdict_source||'').startsWith('llm'));
       events.value=rows;
       loadAiEffect();
     }catch(e){toast(e.message,'err');}
   }
+  function evGo(n){evPage.value=Math.min(Math.max(1,n),evPages.value);loadEvents();}
   async function openEvent(e){openEventById(e.id);}
   /* 行内折叠展开：懒加载事件详情，缓存复用 */
   const evExpanded=reactive({});
@@ -1917,7 +1930,7 @@ setup(){
      key = 前三段+".x"（IPv6 取前 4 段+"::*"）；组头含 链数/事件总数/阶段并集/端口跳变数；
      默认仅展开"含事件数 Top1 链"的组；展开全部开关 + IP 子串搜索过滤组与链 */
   const chainQ=ref(''); const chainAll=ref(false); const chainOpen=reactive({});
-  const chainHideThird=ref(true);
+  const chainHideThird=ref(false);
   const chainsFiltered=computed(()=>chainHideThird.value?chains.value.filter(c=>!c.pure_third):chains.value);
   const chainsThirdCount=computed(()=>chains.value.filter(c=>c.pure_third).length);
   function chainGroupKey(ip){
@@ -2071,6 +2084,7 @@ setup(){
     WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
     aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiOpen,evAiData,evAiLoading,aiToggle,aiJudgeRow,openFullDetail,openFullDetailById,
+    evPage,evPages,evTotal,evPageSize,evPageJump,evGo,
     drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,chainsFiltered,chainsThirdCount,chainHideThird,
     toasts};
