@@ -33,6 +33,11 @@ nav a .kbdhint{font-size:11px;opacity:.75;margin-left:4px}
 .subtabs a .n{font-size:11px;opacity:.8;margin-left:3px}
 .clickable{cursor:pointer}
 .clickable:hover{filter:brightness(1.12);text-decoration:underline}
+.drawer-mask{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:60}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:620px;max-width:92vw;background:var(--card);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(15,23,42,.18);z-index:61;display:flex;flex-direction:column;animation:drawin .22s ease}
+@keyframes drawin{from{transform:translateX(30px);opacity:0}to{transform:none;opacity:1}}
+.drawer-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.drawer-body{padding:14px 16px;overflow-y:auto;flex:1}
 main{padding:20px 24px;max-width:1500px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
 .card h3{font-size:15px;margin-bottom:12px;color:var(--ink)}
@@ -420,44 +425,10 @@ button.prefill:hover{color:#B26A00}
         <tr v-if="evAiOpen[e.id]" class="expandrow">
           <td :colspan="mergeMode?11:10">
             <div v-if="evAiLoading[e.id]" class="sub" style="padding:8px">AI 研判数据加载中…</div>
-            <template v-else-if="evAiData[e.id]&&evAiData[e.id].llm_judged_at">
-              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-                <b>🤖 AI 研判结果</b>
-                <span class="tag llmtag" :class="evLlmTag(evAiData[e.id]).cls">{{evLlmTag(evAiData[e.id]).text}}<template v-if="evAiData[e.id].llm_confidence!=null"> {{evAiData[e.id].llm_confidence}}%</template></span>
-                <span v-if="evAiData[e.id].llm_kill_chain" class="stage-tag" :style="{background:STAGE_COLORS[evAiData[e.id].llm_kill_chain]||'#64748B'}">杀伤链·{{evAiData[e.id].llm_kill_chain}}</span>
-                <span class="sub">判定 {{evAiData[e.id].llm_judged_at}}<span v-if="evAiData[e.id].llm_prompt_version"> · prompt v{{evAiData[e.id].llm_prompt_version}}</span></span>
-                <span style="flex:1"></span>
-                <button class="mini" @click="openFullDetail(e)">打开完整详情 ↓</button>
-              </div>
-              <div v-if="evAiData[e.id].llm_reason" style="margin-top:6px;white-space:pre-wrap">{{evAiData[e.id].llm_reason}}</div>
-              <div v-if="evLlmRefs(evAiData[e.id]).length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                <span class="sub">引用证据：</span>
-                <span class="tag plain mono" v-for="r in evLlmRefs(evAiData[e.id])" :key="r">{{r}}</span>
-              </div>
-              <div v-if="evAiData[e.id].score_explain" style="margin-top:6px" class="sub">
-                分数构成：<span class="mono">基础 {{evAiData[e.id].score_explain.base}} × 资产 {{evAiData[e.id].score_explain.asset}} × 链 {{evAiData[e.id].score_explain.chain}} = <b>{{e.score}}</b></span>
-              </div>
-              <details style="margin-top:8px">
-                <summary class="sub" style="cursor:pointer">证据载荷样本（点击展开）</summary>
-                <pre class="raw" style="max-height:240px">{{evAiData[e.id].raw_parsed_text}}</pre>
-              </details>
-              <details style="margin-top:4px">
-                <summary class="sub" style="cursor:pointer">原始数据行（点击展开）</summary>
-                <pre class="raw" style="max-height:180px">{{evAiData[e.id].raw}}</pre>
-              </details>
-              <div v-if="(evAiData[e.id].related||[]).length" style="margin-top:8px">
-                <b>同源关联事件（{{(evAiData[e.id].related||[]).length}} 条 · 点击行跳完整详情）：</b>
-                <table style="margin-top:6px"><thead><tr><th>时间</th><th>优先级</th><th>分数</th><th>规则</th></tr></thead>
-                  <tbody><tr v-for="r in evAiData[e.id].related" :key="r.id" class="rowclick" @click="openFullDetailById(r.id)">
-                    <td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td>{{r.ruleName}}</td></tr></tbody></table>
-              </div>
-              <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
-                <button class="mini primary" @click="aiJudgeRow(e,'confirmed')">✓ 确认威胁</button>
-                <button class="mini" @click="aiJudgeRow(e,'false_positive')">✕ 标记误报</button>
-                <button class="mini" v-if="evAiData[e.id].verdict" @click="doUndo(e.id)">撤销处置</button>
-                <span class="sub" v-if="evAiData[e.id].verdict">当前处置：{{verdictText(evAiData[e.id])}}（处置后此条即时更新）</span>
-              </div>
-            </template>
+            <ev-detail-body v-else-if="evAiData[e.id]&&evAiData[e.id].llm_judged_at"
+              :d="evAiData[e.id]"
+              @judge="v=>aiJudgeRow(e,v)" @undo="doUndo(e.id)"
+              @open-related="openDrawerById" @open-full="openFullDetail(e)"></ev-detail-body>
             <div v-else class="sub" style="padding:4px 0">
               该事件尚未 AI 研判——勾选本行后点上方「🤖 AI 研判已选」，或在研判模式进卡预审。
             </div>
@@ -565,7 +536,7 @@ button.prefill:hover{color:#B26A00}
       <dt>原始行</dt><dd><pre class="raw">{{evSel.raw}}</pre></dd>
       <dt>关联事件</dt><dd>
         <table v-if="evSel.related && evSel.related.length"><thead><tr><th>时间</th><th>优先级</th><th>分数</th><th>规则</th></tr></thead>
-          <tbody><tr v-for="r in evSel.related" :key="r.id" class="rowclick" @click="openEventById(r.id)"><td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td>{{r.ruleName}}</td></tr></tbody></table>
+          <tbody><tr v-for="r in evSel.related" :key="r.id" class="rowclick" @click="openDrawerById(r.id)"><td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td>{{r.ruleName}}</td></tr></tbody></table>
         <span v-else class="sub">无同源关联事件</span></dd>
     </dl>
   </div>
@@ -1004,6 +975,28 @@ button.prefill:hover{color:#B26A00}
     </div>
   </div>
 </div>
+<!-- ============ v1.5.2 事件详情抽屉（关联事件溯源） ============ -->
+<div class="drawer-mask" v-if="drawerShow" @click.self="drawerClose">
+  <div class="drawer">
+    <div class="drawer-head">
+      <b>事件详情 #{{drawerSel&&drawerSel.id}}</b>
+      <template v-if="drawerSel&&!drawerBusy">
+        <span class="tag" :class="prioClass(drawerSel)">{{drawerSel.priority}} {{PRIOS[drawerSel.priority]}}</span>
+        <span class="mono" style="color:var(--brand);font-size:16px">{{drawerSel.score}} 分</span>
+        <span class="sub" v-if="drawerStack.length">溯源层级 {{drawerStack.length+1}}</span>
+      </template>
+      <span style="flex:1"></span>
+      <button class="mini" v-if="drawerStack.length" @click="drawerBack">← 返回</button>
+      <button class="mini" @click="drawerClose">✕ 关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div v-if="drawerBusy||!drawerSel" class="sub" style="padding:12px">加载中…</div>
+      <ev-detail-body v-else :d="drawerSel"
+        @judge="drawerJudge" @undo="doUndo(drawerSel.id)"
+        @open-related="openDrawerById" @open-full="openFullDetailById"></ev-detail-body>
+    </div>
+  </div>
+</div>
 <!-- ============ v1.5.1 采纳 AI 误报建议弹层 ============ -->
 <div class="modal-mask" v-if="adoptModal" @click.self="adoptModal=false">
   <div class="modal-box" style="width:500px">
@@ -1038,7 +1031,7 @@ button.prefill:hover{color:#B26A00}
 <script>
 const {createApp,ref,reactive,computed,nextTick,onMounted} = Vue;
 const PRIOS={P0:'高危',P1:'中危',P2:'低危'};
-createApp({
+const app=createApp({
 setup(){
   /* ---------- 基础 ---------- */
   const tabs=[{id:'overview',name:'总览'},{id:'import',name:'导入中心'},{id:'events',name:'事件看板'},
@@ -1437,6 +1430,25 @@ setup(){
     await nextTick();
     const el=document.getElementById('ev-detail-card');
     if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  /* v1.5.2 事件详情抽屉：关联事件溯源逐级下钻，返回栈回溯 */
+  const drawerShow=ref(false); const drawerSel=ref(null);
+  const drawerStack=ref([]); const drawerBusy=ref(false);
+  async function openDrawerById(id){
+    drawerShow.value=true;
+    if(drawerSel.value)drawerStack.value.push(drawerSel.value);
+    drawerBusy.value=true;
+    try{drawerSel.value=await fetchEventDetail(id);}
+    catch(e){toast(e.message,'err');drawerSel.value=drawerStack.value.pop()||null;if(!drawerSel.value)drawerShow.value=false;}
+    drawerBusy.value=false;
+  }
+  function drawerBack(){drawerSel.value=drawerStack.value.pop()||null;if(!drawerSel.value)drawerShow.value=false;}
+  function drawerClose(){drawerShow.value=false;drawerSel.value=null;drawerStack.value=[];}
+  async function drawerJudge(v){
+    if(!drawerSel.value)return;
+    const id=drawerSel.value.id;
+    await judge(drawerSel.value,v);
+    try{drawerSel.value=await fetchEventDetail(id);}catch(e){}
   }
 
   /* ---------- 判定 / 撤销 ---------- */
@@ -2030,10 +2042,68 @@ setup(){
     WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
     aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiOpen,evAiData,evAiLoading,aiToggle,aiJudgeRow,openFullDetail,openFullDetailById,
+    drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,
     toasts};
 }
-}).mount('#app');
+});
+/* v1.5.2 事件详情体组件：行内展开条与详情抽屉共用同一套渲染 */
+app.component('ev-detail-body',{
+  props:{d:{type:Object,required:true}},
+  emits:['judge','undo','open-related','open-full'],
+  data(){return{SC:{侦察:'#1F6FB8',利用:'#E8913A',驻留:'#7C5CBF',C2:'#C0392B',影响:'#8C2F39',观察:'#64748B'}};},
+  computed:{
+    tag(){const s=this.d.llm_suggestion;
+      if(s==='threat')return{cls:'llm-threat',text:'AI✓ 确证威胁'};
+      if(s==='false_positive')return{cls:'llm-fp',text:'AI✗ 误报'};
+      return{cls:'llm-unc',text:'AI? 待复核'};},
+    refs(){try{const a=JSON.parse(this.d.llm_evidence_refs||'null');return Array.isArray(a)?a:[];}catch(e){return[];}},
+    rel(){return this.d.related||[];}
+  },
+  methods:{
+    vt(v){return v==='false_positive'?'误报':v==='confirmed'?'已确认':'未处置';}
+  },
+  template:`
+  <div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <b>🤖 AI 研判结果</b>
+      <span class="tag llmtag" :class="tag.cls">{{tag.text}}<template v-if="d.llm_confidence!=null"> {{d.llm_confidence}}%</template></span>
+      <span v-if="d.llm_kill_chain" class="stage-tag" :style="{background:SC[d.llm_kill_chain]||'#64748B'}">杀伤链·{{d.llm_kill_chain}}</span>
+      <span class="sub">判定 {{d.llm_judged_at}}<span v-if="d.llm_prompt_version"> · prompt v{{d.llm_prompt_version}}</span></span>
+      <span style="flex:1"></span>
+      <button class="mini" @click="$emit('open-full')">打开完整详情 ↓</button>
+    </div>
+    <div v-if="d.llm_reason" style="margin-top:6px;white-space:pre-wrap">{{d.llm_reason}}</div>
+    <div v-if="refs.length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <span class="sub">引用证据：</span>
+      <span class="tag plain mono" v-for="r in refs" :key="r">{{r}}</span>
+    </div>
+    <div v-if="d.score_explain" style="margin-top:6px" class="sub">
+      分数构成：<span class="mono">基础 {{d.score_explain.base}} × 资产 {{d.score_explain.asset}} × 链 {{d.score_explain.chain}} = <b>{{d.score}}</b></span>
+    </div>
+    <details style="margin-top:8px">
+      <summary class="sub" style="cursor:pointer">证据载荷样本（点击展开）</summary>
+      <pre class="raw" style="max-height:240px">{{d.raw_parsed_text}}</pre>
+    </details>
+    <details style="margin-top:4px">
+      <summary class="sub" style="cursor:pointer">原始数据行（点击展开）</summary>
+      <pre class="raw" style="max-height:180px">{{d.raw}}</pre>
+    </details>
+    <div v-if="rel.length" style="margin-top:8px">
+      <b>同源关联事件（{{rel.length}} 条 · 点击在右侧抽屉查看）：</b>
+      <table style="margin-top:6px"><thead><tr><th>时间</th><th>优先级</th><th>分数</th><th>规则</th></tr></thead>
+      <tbody><tr v-for="r in rel" :key="r.id" class="rowclick" @click="$emit('open-related',r.id)">
+        <td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td>{{r.ruleName}}</td></tr></tbody></table>
+    </div>
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+      <button class="mini primary" @click="$emit('judge','confirmed')">✓ 确认威胁</button>
+      <button class="mini" @click="$emit('judge','false_positive')">✕ 标记误报</button>
+      <button class="mini" v-if="d.verdict" @click="$emit('undo')">撤销处置</button>
+      <span class="sub" v-if="d.verdict">当前处置：{{vt(d.verdict)}}（处置后即时更新）</span>
+    </div>
+  </div>`
+});
+app.mount('#app');
 </script>
 </body>
 </html>
