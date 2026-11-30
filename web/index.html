@@ -1,0 +1,1892 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>告警研判平台</title>
+<script src="./vendor/vue.global.prod.js"></script>
+<script src="./vendor/echarts.min.js"></script>
+<!-- vendor 离线兜底：本地文件缺失时回退 CDN
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script> -->
+<style>
+:root{
+  --p0:#A32D2D; --p1:#854F0B; --p2:#3B6D11; --fp:#185FA5; --done:#6B7280;
+  --bg:#F5F6F8; --card:#FFFFFF; --line:#E3E6EB; --ink:#1F2329; --sub:#646A73;
+  --brand:#1F4FA0; --ok:#2E7D32;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+[v-cloak]{display:none}
+header{background:#fff;border-bottom:1px solid var(--line);padding:0 24px;display:flex;align-items:center;gap:24px;height:52px;position:sticky;top:0;z-index:20}
+header h1{font-size:17px;white-space:nowrap}
+nav{display:flex;gap:4px;flex:1}
+nav a{padding:6px 14px;border-radius:6px;cursor:pointer;color:var(--sub);user-select:none;white-space:nowrap}
+nav a:hover{background:#EEF1F5;color:var(--ink)}
+nav a.on{background:var(--brand);color:#fff}
+nav a .kbdhint{font-size:11px;opacity:.75;margin-left:4px}
+.subtabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.subtabs a{padding:5px 14px;border-radius:6px;cursor:pointer;color:var(--sub);user-select:none;white-space:nowrap;font-size:13px;border:1px solid var(--line);background:var(--card)}
+.subtabs a:hover{color:var(--ink);border-color:var(--sub)}
+.subtabs a.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.subtabs a .n{font-size:11px;opacity:.8;margin-left:3px}
+main{padding:20px 24px;max-width:1500px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.card h3{font-size:15px;margin-bottom:12px;color:var(--ink)}
+.row{display:flex;gap:16px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+select,input,textarea,button{font:inherit}
+select,input[type=text],input[type=search],textarea{border:1px solid var(--line);border-radius:6px;padding:6px 10px;background:#fff;outline:none}
+select:focus,input:focus,textarea:focus{border-color:var(--brand)}
+textarea{width:100%;min-height:110px;font-family:Consolas,monospace;font-size:12px}
+button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 14px;cursor:pointer;color:var(--ink)}
+button:hover{border-color:var(--brand);color:var(--brand)}
+button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+button.primary:hover{opacity:.9;color:#fff}
+button.danger{background:var(--p0);border-color:var(--p0);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--sub);font-weight:600;background:#FAFBFC}
+th.sortable{cursor:pointer}
+th.sortable:hover{color:var(--brand)}
+tbody tr.rowclick{cursor:pointer}
+tbody tr.rowclick:hover{background:#F0F4FA}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;color:#fff}
+.tag.p0{background:var(--p0)} .tag.p1{background:var(--p1)} .tag.p2{background:var(--p2)}
+.tag.done{background:var(--done)} .tag.fp{background:var(--fp)} .tag.undone{background:#9CA3AF}
+.tag.plain{background:#E8EBF0;color:var(--sub)}
+.mono{font-family:Consolas,monospace;font-size:12px}
+.sub{color:var(--sub);font-size:12px}
+.empty{text-align:center;padding:40px 10px;color:var(--sub)}
+.empty .big{font-size:34px;margin-bottom:8px}
+.empty button{margin-top:12px}
+.stat{flex:1;min-width:160px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px}
+.stat .label{color:var(--sub);font-size:13px;display:flex;align-items:center;gap:8px}
+.stat .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.stat .num{font-size:38px;font-weight:700;font-family:Consolas,monospace;margin-top:4px}
+.stat.flip .num{animation:flip .5s}
+@keyframes flip{0%{transform:rotateX(90deg);opacity:0}100%{transform:rotateX(0);opacity:1}}
+.stat.c-p0 .dot{background:var(--p0)} .stat.c-p0 .num{color:var(--p0)}
+.stat.c-p1 .dot{background:var(--p1)} .stat.c-p1 .num{color:var(--p1)}
+.stat.c-p2 .dot{background:var(--p2)} .stat.c-p2 .num{color:var(--p2)}
+.stat.c-raw .dot{background:var(--brand)} .stat.c-raw .num{color:var(--brand)}
+.stat.c-p0{cursor:pointer} .stat.c-p1{cursor:pointer}
+.chart{width:100%;height:280px}
+.filterbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.filterbar label{font-size:12px;color:var(--sub)}
+.pager{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px}
+.detail-grid{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;font-size:13px;margin-top:8px}
+.detail-grid dt{color:var(--sub)}
+.detail-grid dd{word-break:break-all}
+pre.raw{background:#1E2430;color:#D6E2F0;padding:12px;border-radius:8px;font:12px Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto}
+/* ---- 事件看板行内折叠展开 ---- */
+td.expcell{cursor:pointer;text-align:center;user-select:none}
+.exparr{display:inline-block;transition:transform .18s;color:var(--brand);font-size:15px;font-weight:700}
+.exparr.open{transform:rotate(90deg)}
+tr.expandrow>td{background:#F7F9FC;padding:12px 16px;border-left:3px solid var(--brand)}
+.expbody .expline{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}
+.expbody pre.raw{max-height:260px;margin:4px 0 10px}
+button.mini{font-size:12px;padding:3px 10px;border-radius:6px}
+mark{background:#FFE58F;color:#7A4D00;padding:0 2px;border-radius:2px}
+.explain{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.explain .bar{height:16px;border-radius:4px;overflow:hidden;display:flex;font-size:11px;color:#fff}
+.explain .bar span{height:100%;display:flex;align-items:center;padding:0 6px;min-width:26px}
+.explain .formula{font-family:Consolas,monospace;font-size:12px;background:#F4F6F9;padding:6px 10px;border-radius:6px}
+#toasts{position:fixed;top:62px;right:20px;z-index:100;display:flex;flex-direction:column;gap:8px;width:360px}
+.toast{background:#fff;border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:8px;padding:10px 14px;box-shadow:0 4px 14px rgba(0,0,0,.12);font-size:13px}
+.toast.err{border-left-color:var(--p0)} .toast.ok{border-left-color:var(--ok)} .toast.warn{border-left-color:var(--p1)}
+.toast .act{margin-top:6px;display:flex;gap:8px;align-items:center}
+.toast .act button{padding:2px 10px;font-size:12px}
+.triage-wrap{max-width:880px;margin:0 auto}
+.progress-line{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:12px}
+.progress-line .bar{flex:1;height:8px;background:#E5E9EF;border-radius:4px;overflow:hidden}
+.progress-line .bar i{display:block;height:100%;background:var(--brand);transition:width .3s}
+.tcard{background:var(--card);border:1px solid var(--line);border-left-width:6px;border-radius:12px;padding:20px 24px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.tcard.hd-p0{border-left-color:var(--p0)} .tcard.hd-p1{border-left-color:var(--p1)} .tcard.hd-p2{border-left-color:var(--p2)}
+.tcard .score{font-size:34px;font-weight:700;font-family:Consolas,monospace}
+.tcard .rulename{font-size:20px;font-weight:700;margin:6px 0}
+.kbd{display:inline-block;min-width:22px;text-align:center;border:1px solid #C9CFD8;border-bottom-width:2px;border-radius:5px;background:#F6F8FA;padding:0 6px;font:12px Consolas,monospace;margin:0 2px}
+.help-mask{position:fixed;inset:0;background:rgba(15,20,30,.55);z-index:60;display:flex;align-items:center;justify-content:center}
+.help-box{background:#fff;border-radius:12px;padding:24px 30px;width:540px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.help-box table{font-size:13px}
+.col-toggles{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.col-toggles label{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:2px 8px;cursor:pointer;background:#fff}
+.col-toggles input{margin-right:3px}
+/* ---- 二期 ---- */
+.bulkbar{display:flex;gap:10px;align-items:center;background:#EEF4FF;border:1px solid var(--brand);border-radius:8px;padding:8px 14px;margin-bottom:12px;flex-wrap:wrap}
+.bulkbar b{color:var(--brand)}
+.tl{position:relative;padding-left:22px;margin-top:8px}
+.tl .tli{position:relative;padding:0 0 14px 12px;border-left:2px solid var(--line)}
+.tl .tli:last-child{padding-bottom:2px}
+.tl .tli::before{content:'';position:absolute;left:-7px;top:4px;width:12px;height:12px;border-radius:50%;background:var(--brand);border:2px solid #fff}
+.stage-tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;margin-right:4px}
+.portjump{color:var(--p0);font-weight:600;font-size:12px;border:1px solid var(--p0);border-radius:8px;padding:1px 7px;white-space:nowrap}
+.modal-mask{position:fixed;inset:0;background:rgba(15,20,30,.55);z-index:70;display:flex;align-items:center;justify-content:center}
+.modal-box{background:#fff;border-radius:12px;padding:20px 26px;width:780px;max-height:88vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.modal-box h3{margin-bottom:12px}
+.wf-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.wf-actions .arrow{color:var(--sub);font-weight:700}
+.chainlist{max-height:660px;overflow:auto}
+.chainitem{padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;cursor:pointer}
+.chainitem:hover{background:#F0F4FA}
+.chainitem.sel{border-color:var(--brand);background:#F0F4FA}
+.wf-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:1px}
+/* ---- v1.4：llmtag 三态色标（颜色+文字双编码） ---- */
+.tag.llmtag{background:#fff;font-weight:600;border:1.5px solid}
+.tag.llmtag.llm-threat{color:#A32D2D;border-color:#A32D2D;background:#FBF0F0}
+.tag.llmtag.llm-fp{color:#185FA5;border-color:#185FA5;background:#EFF4FA}
+.tag.llmtag.llm-unc{color:#854F0B;border-color:#854F0B;background:#FAF4E8}
+.tag.llmtag.llm-done{color:#6B7280;border-color:#C9CFD8;background:#F3F4F6}
+/* ---- v1.4：AI 研判摘要条 ---- */
+.ai-sumbar{display:flex;gap:6px 14px;align-items:center;background:#F5F9FF;border:1px solid #C9DCFF;border-radius:8px;padding:7px 14px;margin-bottom:12px;font-size:13px;flex-wrap:wrap}
+.ai-sumbar b{font-family:Consolas,monospace}
+/* ---- v1.4：攻击链分组折叠 ---- */
+.chaingroup{border:1px solid var(--line);border-radius:8px;margin-bottom:8px;overflow:hidden}
+.chaingroup .ghd{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#F7F9FC;cursor:pointer;flex-wrap:wrap;user-select:none}
+.chaingroup .ghd:hover{background:#EEF3FA}
+.chaingroup .gbody{padding:8px}
+.chaingroup .ghd .arr{transition:transform .15s;color:var(--brand);font-weight:700;display:inline-block}
+.chaingroup.open .ghd .arr{transform:rotate(90deg)}
+/* ---- v1.4：研判卡 AI 预填态 / 演练徽标 ---- */
+button.prefill{background:#FFF3E0;border-color:#E8913A;color:#B26A00;box-shadow:0 0 0 2px rgba(232,145,58,.28)}
+button.prefill:hover{color:#B26A00}
+.tag.badge-exercise{background:#7C3AED}
+/* ---- 三期：LLM 配置 / 预审 ---- */
+.llm-grid{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:8px 12px;align-items:center;max-width:860px}
+.llm-grid label{color:var(--sub);font-size:12px;white-space:nowrap}
+.llm-grid .span2{grid-column:2 / span 3}
+.testline{margin-top:10px;font-size:13px}
+.llmprev{margin-top:12px;border:1px dashed var(--brand);border-radius:8px;padding:10px 14px;background:#F5F9FF}
+.llmprev .refs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.diffrow td{white-space:normal}
+.sw{display:inline-flex;align-items:center;gap:5px;cursor:pointer;user-select:none}
+.sw input{accent-color:var(--brand)}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+<header>
+  <h1>告警研判平台</h1>
+  <nav>
+    <a v-for="t in tabs" :key="t.id" :class="{on:tab===t.id}" @click="go(t.id)">{{t.name}}<span class="kbdhint" v-if="t.hint">{{t.hint}}</span></a>
+    <a @click="openScreen" title="新窗口打开安全运营大屏">大屏 ⧉</a>
+  </nav>
+  <select v-if="batches.length" v-model="batchId" @change="onBatchChange" style="max-width:220px" title="当前批次">
+    <option v-for="b in batches" :key="b.id" :value="b.id">#{{b.id}} {{b.name}}</option>
+  </select>
+</header>
+<div id="toasts">
+  <div v-for="t in toasts" :key="t.id" class="toast" :class="t.type">
+    <div>{{t.msg}}</div>
+    <div class="act" v-if="t.undo">
+      <button @click="doUndo(t.undo)"><span class="kbd">U</span> 撤销</button>
+      <span class="sub">剩余 {{t.left}}</span>
+    </div>
+  </div>
+</div>
+
+<main>
+<!-- ============ 总览 ============ -->
+<section v-if="tab==='overview'">
+  <template v-if="!batchId">
+    <div class="card"><div class="empty"><div class="big">📊</div><p>暂无批次数据</p>
+      <button class="primary" @click="go('import')">下一步：去导入中心导入告警 CSV</button></div></div>
+  </template>
+  <template v-else>
+    <div class="row" style="margin-bottom:16px">
+      <div class="stat c-raw"><div class="label"><i class="dot"></i>原始告警</div><div class="num" :class="{flip:statFlip}">{{fmt(st.summary.n_raw)}}</div></div>
+      <div class="stat c-p2"><div class="label"><i class="dot"></i>聚合事件</div><div class="num" :class="{flip:statFlip}">{{fmt(st.summary.n_events)}}</div></div>
+      <div class="stat c-p0" @click="drillPriority('P0')" title="点击下钻事件"><div class="label"><i class="dot"></i>P0 高危（点击下钻）</div><div class="num" :class="{flip:statFlip}">{{fmt(st.summary.p0)}}</div></div>
+      <div class="stat c-p1" @click="drillPriority('P1')" title="点击下钻事件"><div class="label"><i class="dot"></i>P1 中危（点击下钻）</div><div class="num" :class="{flip:statFlip}">{{fmt(st.summary.p1)}}</div></div>
+    </div>
+    <div class="card"><h3>降噪概览 <span class="sub" v-if="st.summary.n_raw">聚合率 {{pct(st.summary.n_events, st.summary.n_raw)}}%（原始 {{fmt(st.summary.n_raw)}} → 事件 {{fmt(st.summary.n_events)}}）</span></h3>
+      <div class="filterbar" style="margin:8px 0 0">
+        <label>报告导出：</label>
+        <a href="javascript:void(0)" @click="downloadReport('md')" class="tag llmtag" style="text-decoration:none;cursor:pointer">⬇ 导出报告 MD</a>
+        <a :href="'/api/report/'+batchId+'/docx'" class="tag llmtag" style="text-decoration:none;cursor:pointer">⬇ 导出报告 DOCX</a>
+        <span class="sub">数字由后端 DB 复算（概况/漏斗/Top20/IOC 附表）</span>
+      </div>
+    </div>
+    <div class="card"><h3>AI 研判效果 <span class="sub" v-if="llmCfg.enabled">LLM 已启用 · 同口径四数字（数据源 /api/llm/effect）</span><span class="sub" v-else>LLM 未启用，数字为历史预审结果</span></h3>
+      <div class="row" style="gap:10px;flex-wrap:wrap">
+        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--brand)"></i>AI 已研判</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(aiEffect.ai_judged)}}</div></div>
+        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--fp)"></i>自动移除误报</div><div class="num" style="font-size:26px;color:var(--fp)">{{fmt(aiEffect.auto_fp)}}</div></div>
+        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p0)"></i>确证待复核</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(aiEffect.ai_threat_pending)}}</div></div>
+        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p1)"></i>待人工</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(aiEffect.human_pending)}}</div></div>
+        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>队列降噪</div><div class="num" style="font-size:26px;color:var(--p2)">{{aiEffect.queue_removed_pct}}%</div></div>
+      </div>
+      <div class="filterbar" style="margin:10px 0 0">
+        <button class="primary" :disabled="aiBatchBusy||!llmCfg.enabled" @click="llmBatchRun('p0p1')"
+          title="AI 优先研判 P0/P1 未判定事件（确证威胁待复核，高置信误报自动移出）">▶ AI 研判 P0/P1</button>
+        <button :disabled="aiBatchBusy||!llmCfg.enabled" @click="llmBatchRun('lowconf')"
+          title="低置信/兜底类事件降噪：高置信误报自动移出人工队列">▶ 低置信队列降噪</button>
+        <button :disabled="aiBatchBusy||!llmCfg.enabled" @click="llmBatchRun('all')"
+          title="全队列所有未 AI 判定事件（覆盖 P2 中间地带；量大耗时长，后台执行）">▶ 全队列 AI 研判（{{fmt(aiEffect.all_pending||0)}} 待判）</button>
+        <button :disabled="!(aiEffect.fp_suggest>0)" @click="adoptModal=true"
+          title="把 AI 建议误报且未处置的事件经你确认后批量写 verdict（可设最低置信）">✓ 采纳 AI 误报建议（{{fmt(aiEffect.fp_suggest||0)}}）</button>
+        <span class="sub" v-if="aiBatchJob">任务 {{aiBatchJob.id}}：<span class="tag" :class="aiBatchJob.status==='done'?'p2':aiBatchJob.status==='failed'?'p0':'undone'">{{aiBatchJob.statusText}}</span> {{aiBatchJob.message}}</span>
+        <span class="sub" v-else-if="!llmCfg.enabled">LLM 未启用——先在运营中心配置并开启，再点上面按钮</span>
+        <span class="sub" v-else>AI 预审需手动触发批量判定；研判模式进卡预审只覆盖逐条打开的事件</span>
+      </div>
+      <div v-if="aiBatchJob && (aiBatchJob.status==='running'||aiBatchJob.status==='pending')" style="height:8px;background:#E5E9EF;border-radius:4px;overflow:hidden;margin-top:6px"><i :style="{width:((aiBatchJob.progress||0)*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></div>
+    </div>
+    <div class="row">
+      <div class="card grow"><h3>优先级分布（点击扇区下钻）</h3><div class="chart" ref="chPie"></div></div>
+      <div class="card grow"><h3>子类型 Top10（点击下钻告警）</h3><div class="chart" ref="chRule"></div></div>
+    </div>
+    <div class="row">
+      <div class="card grow"><h3>时段分布（点击下钻告警）</h3><div class="chart" ref="chHour"></div></div>
+      <div class="card grow"><h3>攻击源 Top10（点击下钻告警）</h3><div class="chart" ref="chSrc"></div></div>
+    </div>
+    <div class="card" v-if="st.trend && st.trend.length"><h3>近批次趋势</h3><div class="chart" ref="chTrend"></div></div>
+  </template>
+</section>
+
+<!-- ============ 导入中心 ============ -->
+<section v-if="tab==='import'">
+  <div class="card">
+    <h3>① 告警导入（多文件合并 · 跨文件指纹去重）</h3>
+    <div class="filterbar">
+      <input type="file" multiple @change="onFiles">
+      <label>模板</label><select v-model="impTemplateId" style="width:220px" title="导入模板：自动识别或指定已存模板">
+        <option value="">自动识别（默认）</option>
+        <option v-for="t in templates" :key="t.id" :value="t.id">#{{t.id}} {{t.name}}（{{t.grain}}）</option>
+      </select>
+      <button @click="tplNew()" title="手动新建导入模板">+ 新建模板</button>
+      <button @click="tplAiDraft" :disabled="!preview || aiBusy"
+        :title="preview ? '把表头列名与样例值交给 AI 自动生成映射草稿，向导中核对后保存' : '先选文件并点预览，AI 才能拿到列名与样例'">{{aiBusy?'AI 生成中…':'AI 自动生成模板'}}</button>
+      <input type="text" v-model="impName" placeholder="批次名，如：2026-11-26 日报审计" style="width:260px">
+      <button class="primary" :disabled="!impFiles.length || impBusy" @click="doPreview">预览并确认映射</button>
+    </div>
+    <p class="sub">支持多选（同一审计批次多次导出合并）；GBK/UTF-8/GB18030 自动检测；跑批后台执行、进度实时可见。</p>
+    <div v-if="preview" style="margin-top:14px">
+      <p><b>文件：</b>{{preview.file}} · 编码 <span class="tag plain">{{preview.encoding}}</span> · 预计行数 <b>{{fmt(preview.row_count_est)}}</b>
+        <template v-if="preview.suggested_grain"> · 建议粒度 <span class="tag" :class="preview.suggested_grain==='event'?'p1':'plain'">{{preview.suggested_grain}}</span></template></p>
+      <p style="margin-top:8px"><b>模板匹配：</b>
+        <template v-if="preview.matched_template_id">
+          <span class="tag p2">命中</span>
+          <b>{{tplName(preview.matched_template_id)}}</b>
+          <span class="sub">相似度 {{(preview.match_score*100).toFixed(0)}}%（Jaccard ≥ 0.6 判命中）</span>
+          <button @click="useMatchedTemplate">应用该模板映射</button>
+          <button @click="tplFromPreview">另存为新模板…</button>
+        </template>
+        <template v-else>
+          <span class="tag undone">未命中</span>
+          <span class="sub" v-if="preview.match_score!=null">最高相似度 {{(preview.match_score*100).toFixed(0)}}%（&lt;60%）</span>
+          <button @click="tplFromPreview">新建模板…</button>
+        </template></p>
+      <p style="margin-top:8px"><b>列名（{{preview.columns.length}}）：</b><span class="mono">{{preview.columns.join(' | ')}}</span></p>
+      <p style="margin:10px 0 4px"><b>字段映射（可编辑，源列名 → 标准字段）：</b></p>
+      <div class="row" style="gap:10px">
+        <div v-for="(std,src) in mapEdit" :key="src" style="min-width:240px">
+          <label class="sub">{{src}} → </label>
+          <select v-model="mapEdit[src]" style="padding:3px 6px">
+            <option value="">（忽略）</option>
+            <option v-for="f in stdFields" :key="f" :value="f">{{f}}</option>
+          </select>
+        </div>
+      </div>
+      <p style="margin:12px 0 4px"><b>样例数据（前 20 行）：</b></p>
+      <div style="overflow:auto;max-height:260px"><table><thead><tr><th v-for="c in preview.columns">{{c}}</th></tr></thead>
+        <tbody><tr v-for="(r,i) in preview.sample_rows" :key="i"><td v-for="(c,j) in preview.columns" class="mono">{{r[j]}}</td></tr></tbody></table></div>
+      <button class="primary" style="margin-top:12px" :disabled="impBusy" @click="doImport">确认映射，开始跑批 →</button>
+    </div>
+    <div v-if="job" style="margin-top:14px">
+      <p><b>跑批进度</b>（任务 {{job.id}}）：<span class="tag" :class="job.status==='done'?'p2':job.status==='failed'?'p0':'undone'">{{job.statusText}}</span></p>
+      <div style="height:10px;background:#E5E9EF;border-radius:5px;margin:8px 0;overflow:hidden"><i :style="{width:(job.progress*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></div>
+      <p class="sub">{{job.message}}</p>
+    </div>
+  </div>
+  <div class="card">
+    <h3>② 批次历史</h3>
+    <div class="filterbar" style="margin-bottom:8px" v-if="batchSelCount">
+      <b>已勾选 {{batchSelCount}} 个批次</b>
+      <button class="primary" :disabled="batchSelCount<2" :title="batchSelCount<2?'至少勾选 2 个批次':'进入事件看板合并查看'" @click="startMerge">合并查看 →</button>
+      <button @click="clearBatchChk">取消勾选</button>
+      <span class="sub" v-if="batchSelCount<2">勾选 ≥2 个批次可跨批次浏览事件（处置回写各自批次）</span>
+    </div>
+    <table v-if="batches.length"><thead><tr><th style="width:34px" title="勾选多个批次合并查看"></th><th>ID</th><th>批次名</th><th>时间</th><th>状态</th><th>原始</th><th>事件</th><th>P0</th><th>P1</th><th>去重丢弃</th><th>文件清单（行数/去重）</th><th>操作</th></tr></thead>
+      <tbody><tr v-for="b in batches" :key="b.id">
+        <td @click.stop><input type="checkbox" v-model="chkBatch[b.id]"></td>
+        <td>{{b.id}}</td><td>{{b.name}}</td><td class="mono">{{b.created_at}}</td>
+        <td><span class="tag" :class="b.status==='done'?'p2':b.status==='failed'?'p0':'undone'">{{b.status}}</span></td>
+        <td>{{fmt(b.n_raw)}}</td><td>{{fmt(b.n_events)}}</td><td class="mono" style="color:var(--p0)">{{b.p0}}</td><td class="mono" style="color:var(--p1)">{{b.p1}}</td>
+        <td>{{b.dedup_total}}</td>
+        <td><span class="sub">{{fileListText(b)}}</span></td>
+        <td><button @click="selectBatch(b)">查看</button> <button class="danger" @click="delBatchAsk(b)">删除</button></td>
+      </tr></tbody></table>
+    <div v-else class="empty"><p>还没有批次</p><p class="sub">先在上方选择告警 CSV 文件完成首次导入</p></div>
+  </div>
+  <div class="card">
+    <h3>③ 资产导入（网段 CIDR / 主机 IP · 台账 AI 整理）<span class="sub">资产表是降噪分级与内网视角的唯一数据源</span></h3>
+    <div class="filterbar">
+      <input type="file" accept=".xlsx,.xlsm,.csv" @change="assetOnFile">
+      <span v-if="assetToken" class="sub">已解析 {{assetRowsN}} 行 · {{assetCols.length}} 列 · 预览 1 小时内有效</span>
+      <button class="primary" :disabled="!assetToken||assetBusy" @click="assetAiDraft" title="AI 判断台账列含义并生成映射（七清表等复杂台账适配）">{{assetBusy?'处理中…':'AI 整理列映射'}}</button>
+    </div>
+    <div v-if="assetDraft" style="margin-top:12px">
+      <p><b>AI 映射：</b>
+        IP列 <span class="mono tag plain">{{assetDraft.spec.ip_cols.join('、')}}</span>
+        <template v-if="assetDraft.spec.name_col"> · 名称 <span class="mono">{{assetDraft.spec.name_col}}</span></template>
+        <template v-if="assetDraft.spec.zone_cols.length"> · 区域 <span class="mono">{{assetDraft.spec.zone_cols.join('、')}}</span></template>
+        <template v-if="assetDraft.spec.level_cols.length"> · 等级 <span class="mono">{{assetDraft.spec.level_cols.join('、')}}</span></template>
+        <template v-if="assetDraft.spec.owner_cols.length"> · 责任人 <span class="mono">{{assetDraft.spec.owner_cols.join('、')}}</span></template>
+        <template v-if="assetDraft.spec.ports_cols.length"> · 端口 <span class="mono">{{assetDraft.spec.ports_cols.join('、')}}</span></template>
+        · 忽略 {{assetDraft.spec.ignore_cols.length}} 列</p>
+      <p class="sub" v-if="assetDraft.spec.notes">AI 说明：{{assetDraft.spec.notes}}</p>
+      <p class="sub" v-if="assetDraft.warnings.length" style="color:var(--p0)">⚠ {{assetDraft.warnings.join('；')}}</p>
+      <p><b>草稿：</b>{{fmt(assetDraft.items_total)}} 条资产（唯一 IP {{fmt(assetDraft.unique_ips)}} · 无效行 {{assetDraft.skipped_rows}}）预览前 20 条：</p>
+      <div style="overflow:auto;max-height:240px"><table>
+        <thead><tr><th>IP</th><th>名称</th><th>zone</th><th>等级</th><th>责任人</th><th>端口画像</th><th>assetClass</th></tr></thead>
+        <tbody><tr v-for="it in assetDraft.items_preview.slice(0,20)" :key="it.value">
+          <td class="mono">{{it.value}}</td><td>{{it.name}}</td><td><span class="tag plain">{{it.zone}}</span></td>
+          <td>{{it.level}}</td><td>{{it.owner}}</td><td class="mono">{{it.ports}}</td><td>{{it.assetClass}}</td></tr></tbody></table></div>
+      <button class="primary" style="margin-top:10px" :disabled="assetBusy" @click="assetApply">确认导入（{{fmt(assetDraft.items_total)}} 条）→ 写入资产表</button>
+    </div>
+    <p class="sub" style="margin-top:10px">或粘贴 JSON（一行多 IP 请拆多条；zone: office/server/dmz/iot/unknown）：</p>
+    <p class="sub"><code class="mono">[{"type":"ip","value":"10.1.1.5","name":"数据库","zone":"server","level":"核心","owner":"运维部","assetClass":"core","ports":"22/ssh,3306/mysql"},{"type":"cidr","value":"10.10.0.0/16","name":"服务器区","zone":"server","level":"核心"}]</code></p>
+    <textarea v-model="assetJson" placeholder='粘贴资产 JSON 数组...'></textarea>
+    <button class="primary" style="margin-top:8px" :disabled="!assetJson.trim()" @click="importAssets">导入资产</button>
+    <div style="margin-top:14px" v-if="assets.length">
+      <table><thead><tr><th>类型</th><th>值</th><th>名称</th><th>zone</th><th>等级</th><th>责任人</th><th>assetClass</th><th>端口画像</th><th>过期</th></tr></thead>
+      <tbody><tr v-for="a in assets" :key="a.id"><td>{{a.type}}</td><td class="mono">{{a.value}}</td><td>{{a.name}}</td><td class="mono">{{a.zone||''}}</td><td>{{a.level}}</td><td>{{a.owner}}</td><td>{{a.assetClass}}</td><td class="mono">{{a.ports||''}}</td><td class="mono">{{a.expires_at}}</td></tr></tbody></table>
+    </div>
+    <div v-else class="empty"><p>资产表为空</p><p class="sub">上传台账用 AI 整理，或粘贴 JSON；资产等级参与 B2 分数构成，网段用于内网视角判定</p></div>
+  </div>
+</section>
+
+<!-- ============ 事件看板 ============ -->
+<section v-if="tab==='events'">
+  <div class="card">
+    <div class="ai-sumbar" v-if="mergeMode" style="background:#EEEDFE;border-color:#CECBF6">
+      <b style="color:#3C3489">合并查看</b>
+      <span class="mono">{{mergeIds.map(id=>'#'+id+(mergeNames[id]?' '+mergeNames[id]:'')).join(' + ')}}</span>
+      <span class="sub">· 处置/研判回写各自批次 · 统计图表仍按单批次（在总览切换）</span>
+      <button style="margin-left:auto" @click="exitMerge">退出合并</button>
+    </div>
+    <div class="filterbar">
+      <label>优先级</label><select v-model="evFilter.priority" style="width:100px"><option value="">全部</option><option>P0</option><option>P1</option><option>P2</option></select>
+      <label>处置状态</label><select v-model="evFilter.verdict" style="width:130px"><option value="">全部</option><option value="unhandled">未处置</option><option value="confirmed">已确认</option><option value="false_positive">误报</option></select>
+      <label>判定来源</label><select v-model="evFilter.src" style="width:150px" @change="loadEvents"><option value="">全部</option><option value="llm_pending">仅 LLM 待复核</option><option value="llm">LLM 相关</option></select>
+      <input type="search" v-model="evFilter.q" placeholder="搜索 IP / 规则名 / 关键词" style="width:240px" @keyup.enter="loadEvents">
+      <button class="primary" @click="loadEvents">查询</button>
+      <button @click="go('triage')">进入研判模式 ★</button>
+    </div>
+    <div class="ai-sumbar" v-if="!mergeMode">
+      <b>🤖 AI 研判</b>
+      <span>AI 已研判 <b>{{fmt(aiEffect.ai_judged)}}</b></span><span class="sub">·</span>
+      <span style="color:var(--fp)">自动移除误报 <b>{{fmt(aiEffect.auto_fp)}}</b></span><span class="sub">·</span>
+      <span style="color:var(--p0)">确证待复核 <b>{{fmt(aiEffect.ai_threat_pending)}}</b></span><span class="sub">·</span>
+      <span style="color:var(--p1)">待人工 <b>{{fmt(aiEffect.human_pending)}}</b></span><span class="sub">·</span>
+      <span style="color:var(--p2)">队列降噪 <b>{{aiEffect.queue_removed_pct}}%</b></span>
+    </div>
+    <div class="bulkbar" v-if="evCheckedCount">
+      <b>已选 {{evCheckedCount}} 条</b>
+      <button class="primary" @click="doBulk('confirmed')">批量确认</button>
+      <button @click="doBulk('false_positive')">批量误报</button>
+      <button @click="doBulk('workflow:已处置')">批量流转「已处置」</button>
+      <button @click="clearEvChecked">取消选择</button>
+    </div>
+    <table v-if="events.length"><thead><tr>
+      <th style="width:34px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
+      <th style="width:44px">详情</th>
+      <th>时间</th><th v-if="mergeMode">批次</th><th>优先级</th><th>分数</th><th>规则</th><th>源 → 目的</th><th>命中</th><th>处置状态</th><th>工单状态</th></tr></thead>
+      <tbody><template v-for="e in events" :key="e.id">
+        <tr class="rowclick" @click="openEvent(e)">
+          <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
+          <td class="expcell" @click.stop="toggleEvExpand(e)" :title="evExpanded[e.id]?'点击折叠':'点击展开载荷与原始数据'">
+            <span class="exparr" :class="{open:evExpanded[e.id]}">▸</span>
+          </td>
+          <td class="mono">{{e.time}}</td>
+          <td v-if="mergeMode" class="sub mono">#{{e.batch_id}}<br><span style="font-size:11px">{{(mergeNames[e.batch_id]||'').slice(0,10)}}</span></td>
+          <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
+          <td class="mono"><b>{{e.score}}</b></td>
+          <td>{{e.ruleName}}</td>
+          <td class="mono">{{e.srcIp}}:{{e.srcPort}} → {{e.destIp}}:{{e.destPort}}</td>
+          <td>{{e.hitCount}}</td>
+          <td><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span>
+            <template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="'判定来源 '+(e.verdict_source||'llm')+(e.llm_confidence!=null?' · 置信度 '+e.llm_confidence+'%':'')">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
+          <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
+        </tr>
+        <tr v-if="evExpanded[e.id]" class="expandrow">
+          <td :colspan="mergeMode?11:10">
+            <div v-if="evExpanded[e.id]==='loading'" class="sub" style="padding:8px">载荷加载中…</div>
+            <div v-else-if="evExpanded[e.id]" class="expbody">
+              <div class="expline">
+                <span class="tag" :class="prioClass(e)">{{e.priority}}</span>
+                <span class="mono sub">#{{e.id}} · 分数构成：</span>
+                <span v-if="evExpanded[e.id].score_explain" class="mono sub">
+                  基础 {{evExpanded[e.id].score_explain.base}} × 资产 {{evExpanded[e.id].score_explain.asset}} × 链 {{evExpanded[e.id].score_explain.chain}} = <b style="color:var(--brand)">{{e.score}}</b>
+                </span>
+                <span v-else class="sub">—</span>
+                <span class="sub" style="margin-left:14px">关联事件 {{(evExpanded[e.id].related||[]).length}} 条</span>
+                <span style="flex:1"></span>
+                <button class="mini" @click.stop="openEvent(e)">打开完整详情卡片 ↓</button>
+              </div>
+              <div class="expline">
+                <span class="sub">证据载荷（{{evExpanded[e.id].ruleId}} · severity={{evExpanded[e.id].severity}}）</span>
+              </div>
+              <pre class="raw">{{evExpanded[e.id].raw_parsed_text}}</pre>
+              <div class="expline sub">原始数据行</div>
+              <pre class="raw" style="max-height:180px">{{evExpanded[e.id].raw}}</pre>
+            </div>
+          </td>
+        </tr>
+      </template></tbody></table>
+    <div v-else class="empty"><div class="big">🗂️</div><p>没有符合条件的事件</p>
+      <button class="primary" @click="go('import')">下一步：去导入告警数据</button></div>
+  </div>
+  <div class="card" v-if="evSel">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <h3 style="margin:0">事件详情 #{{evSel.id}} <span class="tag" :class="prioClass(evSel)">{{evSel.priority}} {{PRIOS[evSel.priority]}}</span> <span class="mono" style="font-size:22px;color:var(--brand)">{{evSel.score}} 分</span>
+        <template v-if="llmTag(evSel)"><span class="tag llmtag" :class="llmTag(evSel).cls" title="LLM 建议判定">{{llmTag(evSel).text}}<template v-if="evSel.llm_confidence!=null"> {{evSel.llm_confidence}}%</template></span></template></h3>
+      <div style="display:flex;gap:8px">
+        <button class="primary" @click="judge(evSel,'confirmed')">确认威胁 <span class="kbd">E</span></button>
+        <button @click="judge(evSel,'false_positive')">标记误报 <span class="kbd">F</span></button>
+        <button v-if="evSel.verdict" @click="doUndo(evSel.id)">撤销处置 <span class="kbd">U</span></button>
+      </div>
+    </div>
+    <div v-if="evSel" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:12px">
+      <b>工单流转</b>
+      <span class="tag" style="margin-left:10px" :class="wfClass(wfSel&&wfSel.current||evSel.workflow)">{{wfSel&&wfSel.current||evSel.workflow||'待研判'}}</span>
+      <div class="wf-actions" v-if="wfNext.length">
+        <span class="sub">合法下一步：</span>
+        <button class="primary" v-for="n in wfNext" :key="n" @click="doWorkflow(evSel.id,n)"><span class="arrow">→</span> {{n}}</button>
+        <span class="sub mono">#{{evSel.id}} · 流转留痕 workflow_log / audit_log</span>
+      </div>
+      <p class="sub" v-else style="margin-top:8px">✔ 工单已闭环，无后续合法流转（禁止回退）</p>
+      <div class="tl" v-if="wfSel&&wfSel.history&&wfSel.history.length">
+        <div class="tli" v-for="(h,i) in wfSel.history" :key="i">
+          <div><span class="tag plain">{{h.from}} → {{h.to}}</span> <span class="mono sub">{{h.ts}}</span></div>
+          <div class="sub" v-if="h.note">{{h.note}}</div>
+        </div>
+      </div>
+      <p class="sub" v-else-if="wfSel&&!wfSel.history.length" style="margin-top:6px">暂无流转历史</p>
+    </div>
+    <dl class="detail-grid">
+      <dt>时间</dt><dd class="mono">{{evSel.time}}</dd>
+      <dt>源 → 目的</dt><dd class="mono">{{evSel.srcIp}}:{{evSel.srcPort}} → {{evSel.destIp}}:{{evSel.destPort}}</dd>
+      <dt>规则</dt><dd>{{evSel.ruleId}} · {{evSel.ruleName}} · severity={{evSel.severity}}</dd>
+      <dt>分数构成</dt><dd>
+        <div class="explain" v-if="evSel.score_explain">
+          <div class="bar">
+            <span :style="{background:'var(--p0)',flex:evSel.score_explain.base}">基础 {{evSel.score_explain.base}}</span>
+            <span :style="{background:'var(--p1)',flex:evSel.score_explain.asset||0.001}">资产 {{evSel.score_explain.asset}}</span>
+            <span :style="{background:'var(--p2)',flex:evSel.score_explain.chain||0.001}">链 {{evSel.score_explain.chain}}</span>
+          </div>
+          <div class="formula">{{evSel.score_explain.formula}}</div>
+        </div><span v-else class="sub">—</span></dd>
+      <dt>资产类别</dt><dd>{{evSel.assetClass||'—'}}</dd>
+      <template v-if="evSel.llm_reason || evSel.llm_confidence!=null">
+        <dt>LLM 建议</dt><dd>
+          <div v-if="evSel.llm_confidence!=null" style="margin-bottom:4px">置信度 <b class="mono">{{evSel.llm_confidence}}%</b>
+            <span class="sub" style="margin-left:10px">判定来源 <span class="tag plain">{{evSel.verdict_source||'llm'}}</span></span>
+            <span class="sub" style="margin-left:10px" v-if="evSel.llm_prompt_version">prompt v{{evSel.llm_prompt_version}}</span>
+            <span v-if="evSel.llm_kill_chain" class="stage-tag" style="margin-left:10px" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'#64748B'}">杀伤链·{{evSel.llm_kill_chain}}</span>
+            <span v-if="evSel.llm_exercise" class="tag badge-exercise" style="margin-left:10px">疑似演练</span></div>
+          <div v-if="evSel.llm_reason" style="white-space:pre-wrap">{{evSel.llm_reason}}</div>
+          <div class="sub" v-else>无 reason 记录</div>
+        </dd>
+      </template>
+      <dt>证据载荷</dt><dd><pre class="raw">{{evSel.raw_parsed_text}}</pre></dd>
+      <dt>原始行</dt><dd><pre class="raw">{{evSel.raw}}</pre></dd>
+      <dt>关联事件</dt><dd>
+        <table v-if="evSel.related && evSel.related.length"><thead><tr><th>时间</th><th>优先级</th><th>分数</th><th>规则</th></tr></thead>
+          <tbody><tr v-for="r in evSel.related" :key="r.id" class="rowclick" @click="openEventById(r.id)"><td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td>{{r.ruleName}}</td></tr></tbody></table>
+        <span v-else class="sub">无同源关联事件</span></dd>
+    </dl>
+  </div>
+</section>
+
+<!-- ============ 研判模式 ============ -->
+<section v-if="tab==='triage'">
+  <div class="triage-wrap">
+    <div class="progress-line">
+      <b>研判模式 ★</b>
+      <div class="bar"><i :style="{width:triPct+'%'}"></i></div>
+      <span>今日已判 <b style="color:var(--brand)">{{triDone}}</b>/{{triTotal}}</span>
+      <button @click="helpOpen=true"><span class="kbd">?</span> 帮助</button>
+    </div>
+    <p class="sub" style="margin-bottom:10px">队列 = 当前批次未处置事件，AI 建议 threat 置顶，其余 P0→P2、分数降序；位置已自动记忆，中断可恢复</p>
+    <template v-if="triCard">
+      <div class="tcard" :class="'hd-'+triCard.priority.toLowerCase()">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start">
+          <div>
+            <span class="tag" :class="prioClass(triCard)">{{triCard.priority}} {{PRIOS[triCard.priority]}}</span>
+            <template v-if="llmTag(triCard)"><span class="tag llmtag" :class="llmTag(triCard).cls" title="LLM 建议判定">{{llmTag(triCard).text}}</span></template>
+            <span v-if="triLlmStage" class="stage-tag" :style="{background:STAGE_COLORS[triLlmStage]||'#64748B'}">杀伤链·{{triLlmStage}}</span>
+            <span v-if="triLlmExercise" class="tag badge-exercise">疑似演练</span>
+            <span class="score" :style="{color:prioColor(triCard)}">{{triCard.score}}</span>
+            <span class="sub">/ 100 分</span>
+          </div>
+          <div class="sub mono">#{{triCard.id}} · 卡片 {{triPos+1}}/{{triQueue.length}}</div>
+        </div>
+        <div class="rulename">{{triCard.ruleName}}</div>
+        <div class="mono sub" style="margin-bottom:10px">{{triCard.time}} · {{triCard.srcIp}}:{{triCard.srcPort}} → {{triCard.destIp}}:{{triCard.destPort}} · severity {{triCard.severity}} · 命中 {{triCard.hitCount}}</div>
+        <div class="explain" v-if="triCard.score_explain">
+          <div class="bar">
+            <span :style="{background:'var(--p0)',flex:triCard.score_explain.base}">基础 {{triCard.score_explain.base}}</span>
+            <span :style="{background:'var(--p1)',flex:triCard.score_explain.asset||0.001}">资产 {{triCard.score_explain.asset}}</span>
+            <span :style="{background:'var(--p2)',flex:triCard.score_explain.chain||0.001}">链 {{triCard.score_explain.chain}}</span>
+          </div>
+          <div class="formula">{{triCard.score_explain.formula}}</div>
+        </div>
+        <pre class="raw" style="margin-top:12px" v-if="triExpand">{{triCard.raw_parsed_text}}
+
+—— 原始行 ——
+{{triCard.raw}}</pre>
+        <div v-else class="sub" style="margin-top:10px">载荷摘要已折叠，按 <span class="kbd">空格</span> 展开全文</div>
+        <div v-if="triPrioOverride" style="margin-top:10px"><span class="tag undone">已手动定级 {{triPrioOverride}}（随判定提交）</span></div>
+        <!-- 三期：LLM 预审区 -->
+        <div class="llmprev" v-if="triLlmRes">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <b>🤖 AI 预审</b>
+            <span class="tag llmtag" :class="triLlmTag.cls">{{triLlmTag.text}} {{triLlmRes.confidence==null?'':triLlmRes.confidence+'%'}}</span>
+            <span v-if="triLlmRes.kill_chain_stage" class="stage-tag" :style="{background:STAGE_COLORS[triLlmRes.kill_chain_stage]||'#64748B'}">杀伤链·{{triLlmRes.kill_chain_stage}}</span>
+            <span v-if="triLlmRes.exercise_suspected" class="tag badge-exercise">疑似演练</span>
+            <span class="tag plain" v-if="triLlmRes.gate">gate {{triLlmRes.gate}}</span>
+            <span class="tag plain" v-if="triLlmRes.cached">缓存命中</span>
+            <span class="tag plain" v-if="triLlmRes.human_queue">转人工队列</span>
+            <span style="flex:1"></span>
+            <button class="mini" v-if="triLlmRes.verdict==='confirmed'||triLlmRes.verdict==='false_positive'" @click="triAdopt">采纳建议判定 <span class="kbd">{{triLlmRes.verdict==='confirmed'?'E':'F'}}</span></button>
+            <button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'重新预审'}}</button>
+          </div>
+          <div style="margin-top:6px">置信度 <b class="mono">{{triLlmRes.confidence}}%</b>
+            <span class="sub" v-if="triLlmRes.category_suggest" style="margin-left:10px">分类建议 <span class="mono">{{triLlmRes.category_suggest}}</span></span></div>
+          <div style="margin-top:6px;white-space:pre-wrap">{{triLlmRes.reason}}</div>
+          <div class="refs" v-if="triLlmRes.evidence_refs && triLlmRes.evidence_refs.length">
+            <span class="sub">引用证据：</span>
+            <span class="tag plain mono" v-for="r in triLlmRes.evidence_refs" :key="r">{{r}}</span>
+          </div>
+        </div>
+        <div v-else class="sub" style="margin-top:10px">尚未 AI 预审。<button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'🤖 AI 预审'}}</button></div>
+        <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="primary" :class="{prefill:triPrefill}" @click="triJudge('confirmed')">{{triPrefill?'确认威胁（AI 建议，待确认）':'确认威胁'}} <span class="kbd">E</span></button>
+          <button @click="triJudge('false_positive')">标记误报 <span class="kbd">F</span></button>
+          <button v-for="p in ['P0','P1','P2']" :key="p" @click="triGrade(p)">{{p}} <span class="kbd">{{p[1]}}</span></button>
+          <button v-if="undoAvail" @click="doUndo(undoAvail)">撤销 <span class="kbd">U</span></button>
+        </div>
+        <!-- 三期遗留：研判卡工单流转按钮组（复用事件看板 doWorkflow 与合法下一步计算） -->
+        <div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
+          <b>工单流转</b>
+          <span class="tag" style="margin-left:10px" :class="wfClass(wfSel&&wfSel.current||triCard.workflow)">{{wfSel&&wfSel.current||triCard.workflow||'待研判'}}</span>
+          <div class="wf-actions" v-if="triWfNext.length">
+            <span class="sub">合法下一步：</span>
+            <button class="primary" v-for="n in triWfNext" :key="n" @click="doWorkflow(triCard.id,n)"><span class="arrow">→</span> {{n}}</button>
+          </div>
+          <p class="sub" v-else style="margin-top:6px">✔ 工单已闭环，无后续合法流转（禁止回退）</p>
+        </div>
+        <p class="sub" style="margin-top:12px"><span class="kbd">J</span>/<span class="kbd">K</span> 翻卡 · <span class="kbd">空格</span> 展开载荷 · <span class="kbd">?</span> 帮助</p>
+      </div>
+    </template>
+    <div v-else class="card"><div class="empty"><div class="big">✅</div>
+      <p v-if="triDone>0">今日队列已清空，已判 {{triDone}} 张卡片</p>
+      <p v-else>当前批次暂无未处置事件</p>
+      <button class="primary" @click="go('events')">下一步：去事件看板查看历史处置</button></div></div>
+  </div>
+  <div class="help-mask" v-if="helpOpen" @click.self="helpOpen=false">
+    <div class="help-box">
+      <h3 style="margin-bottom:12px">研判模式快捷键</h3>
+      <table><tbody>
+        <tr><td><span class="kbd">J</span> / <span class="kbd">K</span></td><td>下一张 / 上一张</td></tr>
+        <tr><td><span class="kbd">1</span> / <span class="kbd">2</span> / <span class="kbd">3</span></td><td>定级覆盖 P0 / P1 / P2</td></tr>
+        <tr><td><span class="kbd">E</span></td><td>确认威胁并自动下一张</td></tr>
+        <tr><td><span class="kbd">F</span></td><td>标记误报并自动下一张</td></tr>
+        <tr><td><span class="kbd">空格</span></td><td>展开 / 收起载荷全文</td></tr>
+        <tr><td><span class="kbd">U</span></td><td>撤销最近一次处置（5 分钟内）</td></tr>
+        <tr><td><span class="kbd">?</span></td><td>本帮助浮层（Esc 关闭）</td></tr>
+      </tbody></table>
+      <p class="sub" style="margin-top:10px">判定写入 golden_set 与审计日志；位置存于 localStorage，中断后自动恢复。</p>
+      <button style="margin-top:12px" @click="helpOpen=false">关闭</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 告警浏览 ============ -->
+<section v-if="tab==='alerts'">
+  <div class="card">
+    <div class="filterbar">
+      <label>时间从</label><input type="text" v-model="alFilter.time_from" placeholder="2026-11-26 00:00" style="width:150px">
+      <label>至</label><input type="text" v-model="alFilter.time_to" placeholder="2026-11-26 23:59" style="width:150px">
+      <label>规则ID</label><input type="text" v-model="alFilter.ruleId" style="width:110px">
+      <label>源IP</label><input type="text" v-model="alFilter.srcIp" style="width:130px">
+      <label>目的IP</label><input type="text" v-model="alFilter.destIp" style="width:130px">
+      <label>端口</label><input type="text" v-model="alFilter.port" style="width:80px">
+      <label>severity</label><select v-model="alFilter.severity" style="width:100px"><option value="">全部</option><option v-for="s in ['critical','high','medium','low']" :key="s">{{s}}</option></select>
+      <input type="search" v-model="alFilter.q" placeholder="全文搜索" style="width:180px" @keyup.enter="alGo(1)">
+      <button class="primary" @click="alGo(1)">查询</button>
+    </div>
+    <div class="col-toggles" v-if="alRows.length">
+      <label v-for="c in alCols" :key="c.k"><input type="checkbox" v-model="c.on" @change="saveCols"> {{c.name}}</label>
+      <span class="sub">列布局按批次模板记忆</span>
+    </div>
+    <table v-if="alRows.length"><thead><tr>
+      <th v-for="c in alColsOn" :key="c.k" class="sortable" @click="alSort(c.k)">{{c.name}} {{alSortMark(c.k)}}</th>
+    </tr></thead>
+    <tbody><tr v-for="r in alRows" :key="r.id" class="rowclick" @click="openAlert(r)">
+      <td v-for="c in alColsOn" :key="c.k" :class="c.k==='time'||c.k.endsWith('Ip')?'mono':''">{{r[c.k]}}</td>
+    </tr></tbody></table>
+    <div v-else class="empty"><div class="big">📋</div><p>没有符合条件的告警</p>
+      <button class="primary" @click="resetAlFilter">清除筛选</button>
+      <button @click="go('import')">去导入数据</button></div>
+    <div class="pager" v-if="alTotal">
+      <button :disabled="alPage<=1" @click="alGo(alPage-1)">上一页</button>
+      <span>第 {{alPage}} / {{alPages}} 页 · 共 {{fmt(alTotal)}} 条</span>
+      <button :disabled="alPage>=alPages" @click="alGo(alPage+1)">下一页</button>
+      <span class="sub">每页 50 条</span>
+    </div>
+  </div>
+  <div class="card" v-if="alSel">
+    <h3>告警详情 #{{alSel.id}} <span class="sub">载荷惰性加载 · 关键词高亮</span></h3>
+    <dl class="detail-grid">
+      <template v-for="(v,k) in alSel" :key="k">
+        <template v-if="k!=='payload'"><dt>{{k}}</dt><dd class="mono">{{v}}</dd></template>
+      </template>
+      <dt>payload</dt><dd><pre class="raw" v-html="alPayloadHtml"></pre></dd>
+    </dl>
+  </div>
+</section>
+
+<!-- ============ 攻击链 ============ -->
+<section v-if="tab==='chains'">
+  <div class="row" style="align-items:flex-start">
+    <div class="card" style="width:430px;flex:none">
+      <h3>攻击链列表 <span class="sub">按源 IP 前缀分组折叠 · 组内按事件数降序</span></h3>
+      <div class="filterbar" style="margin-bottom:8px">
+        <input type="search" v-model="chainQ" placeholder="搜索 IP 子串过滤组与链" style="width:200px">
+        <label class="sw"><input type="checkbox" v-model="chainAll"> 展开全部</label>
+        <span class="sub">{{chainGroups.length}} 组 / {{chains.length}} 链</span>
+      </div>
+      <div class="chainlist" v-if="chainGroups.length">
+        <div v-for="g in chainGroups" :key="g.key" class="chaingroup" :class="{open:chainExpanded(g)}">
+          <div class="ghd" @click="toggleChainGroup(g)" :title="chainExpanded(g)?'点击收起':'点击展开组内链条目'">
+            <span class="arr">▸</span>
+            <b class="mono" style="font-size:14px">{{g.key}}</b>
+            <span class="tag plain">{{g.chains.length}} 链</span>
+            <span class="tag plain">{{g.events}} 事件</span>
+            <span class="stage-tag" v-for="s in g.stages" :key="s" :style="{background:STAGE_COLORS[s]||'#64748B'}">{{s}}</span>
+            <span v-if="g.portjumps" class="portjump">⚠ 端口跳变 ×{{g.portjumps}}</span>
+          </div>
+          <div class="gbody" v-show="chainExpanded(g)">
+            <div v-for="c in g.chains" :key="c.srcIp" class="chainitem" :class="{sel:chainSel&&chainSel.srcIp===c.srcIp}" @click="selectChain(c)">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <b class="mono" style="font-size:14px">{{c.srcIp}}</b>
+                <span class="tag plain">{{c.event_count}} 事件</span>
+                <span v-if="c.port_jump" class="portjump">⚠ 端口跳变 {{(c.ports||[]).length}} 种</span>
+              </div>
+              <div style="margin-top:6px">
+                <span class="stage-tag" v-for="s in c.stage_sequence" :key="s" :style="{background:STAGE_COLORS[s]||'#64748B'}">{{s}}</span>
+              </div>
+              <div class="sub mono" style="margin-top:4px">{{c.first_time}} ~ {{c.last_time}}（跨度 {{c.span_hours}}h）</div>
+              <div class="sub mono" style="margin-top:2px">目标：{{(c.targets||[]).join('，')}}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div v-else class="empty"><div class="big">🔗</div><p>当前批次未检出攻击链</p>
+        <p class="sub">同源 IP 命中 ≥2 条事件即成链，阶段按规则关键词映射</p></div>
+    </div>
+    <div class="card grow">
+      <h3>攻击链时间轴 <span class="sub" v-if="chainSel">{{chainSel.srcIp}} · 点按阶段着色（侦察=蓝 利用=橙 驻留=紫 C2=红 影响=深红 观察=灰）</span></h3>
+      <div ref="chChain" style="width:100%;height:620px"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 内网视角（v1.5 内对内） ============ -->
+<section v-if="tab==='internal'">
+  <div class="card">
+    <p class="sub" style="margin:0">数据边界：本页基于态势感知流量告警，只能看到<b>被检测到的攻击尝试</b>（非全量流量、不证明拿权成功）；
+      入口溯源为时间序推断非严格因果；横向手法未被检测规则覆盖时不可见。内网判定：资产台账优先（支持公网段编址内网），否则 RFC1918 私网段。</p>
+  </div>
+  <template v-if="intr">
+    <div class="row" style="margin-bottom:16px;gap:10px;flex-wrap:wrap">
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>内对内告警</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.n_in_in)}}</div></div>
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p0)"></i>内对内 P0</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.p0_in_in)}}</div></div>
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p1)"></i>外→内</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_out_in)}}</div></div>
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p1)"></i>内→外（回连候选）</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_in_out)}}</div></div>
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--brand)"></i>疑似沦陷（双重证据）</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(intr.summary.dual_evidence_n)}}</div></div>
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p0)"></i>横向源</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.lateral_chains)}}</div></div>
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>未登记内网 IP</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.unreg_n)}}</div></div>
+      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>资产条目</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.asset_entries)}}</div></div>
+    </div>
+    <div class="subtabs">
+      <a v-for="s in intrSubs" :key="s.id" :class="{on:intrSub===s.id}" @click="intrSub=s.id">{{s.name}}<span class="n" v-if="s.count!=null">{{s.count}}</span></a>
+    </div>
+    <div class="card" v-if="intrSub==='victims'">
+      <h3>沦陷资产榜 <span class="sub">双重证据=被打过且发起过横向 · 评分：双重40 跨区25 端口异常20 + P0×5（封顶100）· 点行展开时间线</span></h3>
+      <table v-if="intr.victims.length"><thead><tr>
+        <th>#</th><th>资产 IP</th><th>名称</th><th>zone</th><th>评分</th><th>证据</th><th>被攻击</th><th>规则</th><th>攻击源</th><th>P0</th><th>横向</th><th>登记</th></tr></thead>
+        <tbody><template v-for="(v,vi) in intr.victims" :key="v.ip">
+          <tr @click="intrToggle(v.ip)" style="cursor:pointer" :class="{statFlip:false}">
+            <td class="mono">{{vi+1}}</td><td class="mono"><b>{{v.ip}}</b></td><td>{{v.asset_name||'—'}}</td>
+            <td><span class="tag plain">{{v.zone}}</span></td><td class="mono"><b style="color:var(--p0)">{{v.score}}</b></td>
+            <td><span class="tag p0" v-if="v.dual_evidence" title="被打过且发起过横向">双重</span>
+                <span class="tag p1" v-if="v.cross_zone" :title="'跨区 '+v.cross_zone_n+' 次'">跨区</span>
+                <span class="tag p1" v-if="v.port_anomaly" :title="'未开放端口 '+v.port_anomaly_ports.join(',')">端口异常</span></td>
+            <td>{{fmt(v.attack_events)}}</td><td>{{v.rule_count}}</td><td>{{v.src_count}}</td>
+            <td class="mono" style="color:var(--p0)">{{v.p0||''}}</td>
+            <td>{{v.lateral_events||''}}</td>
+            <td><span class="tag" :class="v.registered?'p2':'undone'">{{v.registered?'已登记':'未登记'}}</span></td>
+          </tr>
+          <tr v-if="intrOpen[v.ip]"><td colspan="12" style="background:var(--bg2,#F7F9FC);padding:12px">
+            <p style="margin:0 0 6px"><b>沦陷时间线</b>（{{v.timeline_total}} 条，显示前 {{v.timeline.length}}）：被外部攻击(entry) → 内对内横向(lateral) → 对外回连(beacon)</p>
+            <div style="overflow:auto;max-height:220px"><table>
+              <thead><tr><th>类型</th><th>时间</th><th>规则</th><th>方向</th><th>事件#</th></tr></thead>
+              <tbody><tr v-for="t in v.timeline" :key="t.id">
+                <td><span class="tag" :class="t.kind==='entry'?'p0':t.kind==='beacon'?'p1':'undone'">{{t.kind==='entry'?'入口':t.kind==='beacon'?'回连':'横向'}}</span></td>
+                <td class="mono">{{t.time}}</td><td>{{t.ruleName}}</td>
+                <td class="mono">{{t.srcIp}} → {{t.destIp}}:{{t.destPort}}</td>
+                <td><a href="javascript:void(0)" @click.stop="openEventById(t.id)">#{{t.id}}</a></td></tr></tbody></table></div>
+            <p style="margin:8px 0 4px"><b>入口候选</b>（外→内指向它，时间序推断）：</p>
+            <p class="sub" v-if="v.entry_candidates.length"><span class="mono" v-for="t in v.entry_candidates" :key="t.id">{{t.time}} {{t.srcIp}} {{t.ruleName}}；</span></p>
+            <p class="sub" v-else>无外→内告警指向该资产（入口未知：可能是未覆盖路径进入）</p>
+            <p style="margin:8px 0 4px"><b>回连候选</b>（它→外）：</p>
+            <p class="sub" v-if="v.beacon_candidates.length"><span class="mono" v-for="t in v.beacon_candidates" :key="t.id">{{t.time}} {{t.destIp}}:{{t.destPort}} {{t.ruleName}}；</span></p>
+            <p class="sub" v-else>无内→外告警</p>
+          </td></tr>
+        </template></tbody></table>
+      <div v-else class="empty"><p>当前批次无指向内网资产的告警</p></div>
+    </div>
+    <div class="card" v-if="intrSub==='laterals'">
+      <h3>内对内横向链 <span class="sub">按源 IP 聚合 · 跨区/端口异常优先展示 · 点行展开样例</span></h3>
+      <table v-if="intr.laterals.length"><thead><tr>
+        <th>横向源</th><th>名称/zone</th><th>事件</th><th>目标</th><th>跨区</th><th>端口异常</th><th>阶段序列</th><th>时间跨度</th></tr></thead>
+        <tbody><template v-for="g in intr.laterals" :key="g.srcIp">
+          <tr @click="intrToggle('L'+g.srcIp)" style="cursor:pointer">
+            <td class="mono"><b style="color:var(--p0)">{{g.srcIp}}</b></td>
+            <td>{{g.asset_name||'—'}} <span class="tag plain">{{g.zone}}</span></td>
+            <td>{{fmt(g.event_count)}}</td><td>{{g.target_count}}</td>
+            <td><span class="tag p0" v-if="g.cross_zone_n">{{g.cross_zone_n}}</span><span v-else class="sub">—</span></td>
+            <td><span class="tag p1" v-if="g.port_anomaly_n">{{g.port_anomaly_n}}</span><span v-else class="sub">—</span></td>
+            <td><span class="tag plain" v-for="s in g.stages" :key="s" style="margin-right:4px">{{s}}</span></td>
+            <td class="sub mono">{{g.first_time}} ~ {{g.last_time}}</td>
+          </tr>
+          <tr v-if="intrOpen['L'+g.srcIp]"><td colspan="8" style="background:var(--bg2,#F7F9FC);padding:12px">
+            <p style="margin:0 0 6px"><b>目标：</b><span class="mono">{{g.targets.join('、')}}</span>
+              <template v-if="g.unreg_targets"> · <span style="color:var(--p1)">其中 {{g.unreg_targets}} 个未登记</span></template></p>
+            <div style="overflow:auto;max-height:200px"><table>
+              <thead><tr><th>时间</th><th>规则</th><th>方向</th><th>阶段</th><th>事件#</th></tr></thead>
+              <tbody><tr v-for="t in g.sample" :key="t.id">
+                <td class="mono">{{t.time}}</td><td>{{t.ruleName}}</td>
+                <td class="mono">{{t.srcIp}} → {{t.destIp}}:{{t.destPort}}</td><td>{{t.stage}}</td>
+                <td><a href="javascript:void(0)" @click.stop="openEventById(t.id)">#{{t.id}}</a></td></tr></tbody></table></div>
+          </td></tr>
+        </template></tbody></table>
+      <div v-else class="empty"><p>当前批次无内对内告警链</p><p class="sub">内对内告警的源 IP 即横向候选，≥2 条聚合成链</p></div>
+    </div>
+    <div class="card" v-if="intrSub==='unreg'">
+      <h3>未登记内网 IP 回流清单 <span class="sub">告警里出现但资产台账没有的内网 IP → 补录资产的规定动作来源</span></h3>
+      <table v-if="intr.unreg.length"><thead><tr><th>IP</th><th>告警数</th><th>首次出现</th><th>涉及目的端口</th></tr></thead>
+        <tbody><tr v-for="u in intr.unreg" :key="u.ip"><td class="mono">{{u.ip}}</td><td>{{fmt(u.count)}}</td>
+          <td class="mono">{{u.first_time}}</td><td class="mono">{{u.ports.join(', ')}}</td></tr></tbody></table>
+      <div v-else class="empty"><p>无未登记内网 IP（或资产台账已全覆盖）</p></div>
+    </div>
+  </template>
+  <div v-else class="card"><div class="empty"><p>选择批次后查看内网视角</p>
+    <p class="sub">先在导入中心跑批；建议先导入资产台账（导入中心③）以获得 zone/端口画像信号</p></div></div>
+</section>
+
+<!-- ============ 运营中心 ============ -->
+<section v-if="tab==='ops'">
+  <div class="subtabs">
+    <a v-for="s in opsSubs" :key="s.id" :class="{on:opsSub===s.id}" @click="opsSub=s.id">{{s.name}}<span class="n" v-if="s.count!=null">{{s.count}}</span></a>
+  </div>
+  <div class="card" v-if="opsSub==='tpl'">
+    <h3>模板管理（多平台导入模板库 · {{templates.length}} 条） <button class="primary" style="float:right" @click="tplNew()">+ 新建模板</button></h3>
+    <table v-if="templates.length"><thead><tr><th>ID</th><th>名称</th><th>平台</th><th>粒度</th><th>字段映射</th><th>值映射</th><th>更新时间</th><th>操作</th></tr></thead>
+      <tbody><tr v-for="t in templates" :key="t.id">
+        <td>{{t.id}}</td><td><b>{{t.name}}</b></td><td>{{t.platform||'—'}}</td>
+        <td><span class="tag" :class="t.grain==='event'?'p1':'plain'">{{t.grain}}</span></td>
+        <td class="sub mono" style="white-space:normal;max-width:340px">{{tplCols(t)}}</td>
+        <td class="sub mono">{{tplVm(t)}}</td>
+        <td class="mono">{{t.updated_at}}</td>
+        <td><button @click="tplEdit(t)">编辑</button> <button class="danger" @click="tplDelete(t)">删除</button></td>
+      </tr></tbody></table>
+    <div v-else class="empty"><p>暂无模板</p><p class="sub">可在导入中心预览后从"未命中 → 新建模板"创建，或直接新建</p></div>
+  </div>
+  <div class="card" v-if="opsSub==='llm'">
+    <h3>LLM 智能研判配置 <span class="sub" v-if="llmCfg.broken" style="color:var(--p0)">⚠ 断路器已打开（降级纯规则模式）</span><span class="sub" v-else-if="llmCfg.enabled">✔ 已启用</span></h3>
+    <div class="llm-grid">
+      <label>启用</label>
+      <label class="sw"><input type="checkbox" v-model="llmCfg.enabled"> enabled（关闭则全量走规则引擎）</label>
+      <label>Provider</label>
+      <input type="text" value="openai_compat（固定）" disabled>
+      <label>Base URL</label>
+      <input type="text" v-model="llmCfg.base_url" placeholder="https://api.example.com/v1" title="OpenAI 兼容 /v1/chat/completions，Ollama 填 http://127.0.0.1:11434/v1">
+      <label>API Key</label>
+      <input type="password" v-model="llmKey" placeholder="留空保持不变" autocomplete="new-password" style="width:100%">
+      <label>模型</label>
+      <input type="text" v-model="llmCfg.model" placeholder="如 gpt-4o-mini / qwen2.5:14b">
+      <p class="sub span2" style="margin:-4px 0 4px">常用模型名：DeepSeek 填 <code>deepseek-chat</code> 或 <code>deepseek-reasoner</code>（没有 deepseek-flash）；Ollama 填 <code>qwen2.5:7b</code> 等；公司网关填网关文档提供的模型名。国内 API（DeepSeek/通义等）默认直连不走代理；海外 Provider 可在下方高级项填代理。</p>
+      <label>并发上限</label>
+      <input type="number" v-model.number="llmCfg.max_concurrency" min="1" max="16">
+      <label>代理（高级）</label>
+      <input type="text" v-model="llmCfg.proxy" placeholder="留空=直连（国内 API 推荐）；海外 Provider 填如 http://127.0.0.1:7897">
+      <label>本地脱敏</label>
+      <label class="sw span2"><input type="checkbox" v-model="llmCfg.sensitive_only_local"> sensitive_only_local（敏感载荷仅送本地模型，云端通道不外发原始载荷；默认关闭）</label>
+    </div>
+    <div class="filterbar" style="margin-top:12px">
+      <button class="primary" @click="saveLlmCfg" :disabled="llmBusy">保存配置</button>
+      <button @click="testLlm" :disabled="llmBusy">连接测试</button>
+      <span class="sub" v-if="llmCfg.has_key">已存有 Key（永不回显明文）</span>
+    </div>
+    <div class="testline" v-if="llmTest">
+      <template v-if="llmTest.ok">
+        <span class="tag p2">连接成功</span> 延迟 <b class="mono">{{llmTest.latency_ms}} ms</b> · 模型 <span class="mono">{{llmTest.model}}</span>
+      </template>
+      <template v-else>
+        <span class="tag p0">连接失败</span> <span class="sub">{{llmTest.error}}</span>
+      </template>
+    </div>
+    <p class="sub" style="margin-top:8px">confidence ≥ 95 且判定误报 → 自动写 verdict（verdict_source=llm_auto）；threat 只出建议等人工复核。</p>
+  </div>
+  <div class="card" v-if="opsSub==='prompt'">
+    <h3>提示词编辑器 <span class="sub">当前版本 <span class="tag plain">{{promptEd.version||'—'}}</span>
+      <span v-if="promptEd.regress_pass===1" class="tag p2">回归通过</span><span v-else-if="promptEd.regress_pass!=null" class="tag undone">回归未过</span></span></h3>
+    <textarea v-model="promptEd.template" style="min-height:180px" spellcheck="false"></textarea>
+    <div class="filterbar" style="margin-top:8px">
+      <button class="primary" @click="savePrompt" :disabled="promptBusy">保存为新版本</button>
+      <button @click="runPromptRegress" :disabled="promptBusy">回归测试（golden_set）</button>
+      <span class="sub">PUT 插入新版本行不覆盖历史；rate ≥ 90 才允许生效标记 regress_pass=1</span>
+    </div>
+    <div v-if="regressRes" style="margin-top:12px">
+      <p><b>回归结果：</b>总数 {{regressRes.total}} · 一致 {{regressRes.consistent}} ·
+        通过率 <b class="mono" :style="{color:regressRes.rate>=90?'var(--ok)':'var(--p0)'}">{{regressRes.rate}}%</b>
+        <span class="tag" :class="regressRes.rate>=90?'p2':'p0'">{{regressRes.rate>=90?'允许生效':'不允许生效'}}</span></p>
+      <table v-if="regressRes.diffs && regressRes.diffs.length" style="margin-top:8px">
+        <thead><tr><th>样例ID</th><th>原判定</th><th>新判定</th></tr></thead>
+        <tbody><tr v-for="d in regressRes.diffs" :key="d.id" class="diffrow">
+          <td class="mono">#{{d.id}}</td><td><span class="tag plain">{{d.old}}</span></td><td><span class="tag" :class="d.new===d.old?'p2':'p0'">{{d.new}}</span></td></tr></tbody>
+      </table>
+      <p class="sub" v-else style="margin-top:6px">✔ 无反转样例</p>
+    </div>
+  </div>
+  <div class="card" v-if="opsSub==='iocs'">
+    <h3>IOC 指标表（当前批次 #{{batchId||'—'}}） <a :href="'/api/iocs/export?batch_id='+batchId" download="iocs.csv" v-if="batchId" style="float:right">⬇ 导出 CSV</a></h3>
+    <table v-if="iocs.length"><thead><tr><th>类型</th><th>值</th><th>出现次数</th><th>关联事件数</th></tr></thead>
+      <tbody><tr v-for="(ioc,i) in iocs" :key="i">
+        <td><span class="tag plain">{{ioc.type}}</span></td>
+        <td class="mono">{{ioc.value}}</td>
+        <td class="mono"><b>{{ioc.count}}</b></td>
+        <td class="mono">{{(ioc.events||[]).length}}</td>
+      </tr></tbody></table>
+    <div v-else class="empty"><p>当前批次暂无 IOC</p><p class="sub">跑批时 L1 完成后自动正则提取（私网 IP 默认排除）</p></div>
+  </div>
+  <div class="card" v-if="opsSub==='prompt'">
+    <h3>引擎回归（golden_set 保险丝）</h3>
+    <button class="primary" @click="doRegress" :disabled="regressBusy">{{regressBusy?'运行中...':'运行 regress'}}</button>
+    <pre class="raw" v-if="regressOut" style="margin-top:10px">{{regressOut}}</pre>
+  </div>
+  <div class="card" v-if="opsSub==='golden'">
+    <h3>Golden Set（人工研判样本库 · {{golden.length}} 条）</h3>
+    <table v-if="golden.length"><thead><tr><th>ID</th><th>入库时间</th><th>来源</th><th>载荷</th></tr></thead>
+      <tbody><tr v-for="g in golden" :key="g.id"><td>{{g.id}}</td><td class="mono">{{g.added}}</td><td><span class="tag plain">{{g.source}}</span></td><td class="mono" style="white-space:normal;max-width:600px">{{g.payload}}</td></tr></tbody></table>
+    <div v-else class="empty"><p>样本库为空</p><button class="primary" @click="go('triage')">下一步：去研判模式判定事件，自动入库</button></div>
+  </div>
+  <div class="card" v-if="opsSub==='audit'">
+    <h3>操作审计（全部处置留痕）</h3>
+    <table v-if="audit.length"><thead><tr><th>#</th><th>时间</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
+      <tbody><tr v-for="a in audit" :key="a.id"><td>{{a.id}}</td><td class="mono">{{a.ts}}</td><td><span class="tag plain">{{a.action}}</span></td><td>{{a.target}}</td><td class="sub" style="white-space:normal">{{a.detail}}</td></tr></tbody></table>
+    <div v-else class="empty"><p>暂无审计记录</p><button class="primary" @click="go('triage')">下一步：去研判模式产生处置记录</button></div>
+  </div>
+</section>
+
+<!-- ============ 模板向导弹层 ============ -->
+<div class="modal-mask" v-if="tplModal" @click.self="tplModal=false">
+  <div class="modal-box">
+    <h3>{{tplForm.id?'编辑模板 #'+tplForm.id:'新建导入模板'}} <span class="sub">保存后同格式导入将自动命中（Jaccard ≥ 0.6）</span></h3>
+    <div class="filterbar" style="margin:0 0 12px">
+      <label>模板名</label><input type="text" v-model="tplForm.name" placeholder="如：NDR日报标准导出" style="width:200px">
+      <label>平台</label><input type="text" v-model="tplForm.platform" placeholder="来源平台，如 NDR/WAF" style="width:130px">
+      <label>粒度</label><select v-model="tplForm.grain" style="width:150px">
+        <option value="alert">alert 原始告警（走聚合）</option>
+        <option value="event">event 聚合导出（跳过聚合）</option>
+      </select>
+    </div>
+    <p class="sub" style="margin-bottom:6px"><b>字段指派</b>（源列 → 标准字段，留空忽略）：</p>
+    <div class="row" style="gap:10px">
+      <div v-for="(std,src) in tplForm.columns" :key="src" style="min-width:225px">
+        <label class="sub">{{src}} → </label>
+        <select v-model="tplForm.columns[src]" style="padding:3px 6px">
+          <option value="">（忽略）</option>
+          <option v-for="f in stdFields" :key="f" :value="f">{{f}}</option>
+        </select>
+      </div>
+    </div>
+    <p class="sub" style="margin:12px 0 6px"><b>值映射</b>（severity：源值 → 标准值 critical/high/medium/low/info，可覆盖内置词表）：</p>
+    <div class="filterbar" style="margin:0">
+      <template v-for="(to,from) in tplForm.value_maps" :key="from">
+        <input type="text" :value="from" style="width:110px" @change="renameVmKey(from,$event.target.value)">
+        <span class="sub">→</span>
+        <input type="text" v-model="tplForm.value_maps[from]" style="width:110px">
+        <button @click="delete tplForm.value_maps[from]">✕</button>
+      </template>
+      <button @click="tplForm.value_maps['新值']='medium'">+ 加映射</button>
+      <span class="sub" v-if="!Object.keys(tplForm.value_maps).length">（无自定义映射，severity 走内置词表自动猜）</span>
+    </div>
+    <div style="margin-top:16px;display:flex;gap:10px;justify-content:flex-end">
+      <button @click="tplModal=false">取消</button>
+      <button class="primary" @click="tplSave">保存模板 → POST /api/templates</button>
+    </div>
+  </div>
+</div>
+<!-- ============ v1.5.1 采纳 AI 误报建议弹层 ============ -->
+<div class="modal-mask" v-if="adoptModal" @click.self="adoptModal=false">
+  <div class="modal-box" style="width:500px">
+    <h3>✓ 采纳 AI 误报建议</h3>
+    <p style="margin:10px 0">将把 <b>{{fmt(aiEffect.fp_suggest||0)}}</b> 条「AI 建议误报且未处置」的事件批量写为误报（verdict_source=<span class="mono">llm_adopted</span>，可逐条撤销），全程审计留痕。</p>
+    <div class="filterbar">
+      <label>最低置信</label><input type="number" v-model.number="adoptMin" min="0" max="100" style="width:80px"> %（低于此置信的 AI 建议不采纳）
+    </div>
+    <p class="sub" style="margin:8px 0">策略说明：内置自动移出要求置信 ≥95（保守）；此处是你主动授权的落地路径——AI 出建议、人拍板。</p>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px">
+      <button @click="adoptModal=false">取消</button>
+      <button class="primary" :disabled="adoptBusy||!(aiEffect.fp_suggest>0)" @click="doAdopt">{{adoptBusy?'执行中…':'确认采纳'}}</button>
+    </div>
+  </div>
+</div>
+<!-- ============ 三期：批次删除二次确认弹层 ============ -->
+<div class="modal-mask" v-if="delBatch" @click.self="delBatch=null">
+  <div class="modal-box" style="width:460px">
+    <h3>⚠ 确认删除批次 #{{delBatch.id}}</h3>
+    <p style="margin:10px 0">批次「<b>{{delBatch.name}}</b>」将被<b style="color:var(--p0)">级联删除</b>其全部告警、事件、IOC、指标与任务记录，<b>不可恢复</b>。操作将留痕 audit_log。</p>
+    <p class="sub">请再次确认：</p>
+    <label class="sw" style="margin:6px 0"><input type="checkbox" v-model="delBatchSure"> 我已知晓该操作不可恢复</label>
+    <div style="margin-top:16px;display:flex;gap:10px;justify-content:flex-end">
+      <button @click="delBatch=null">取消</button>
+      <button class="danger" :disabled="!delBatchSure||delBusy" @click="delBatchDo">{{delBusy?'删除中…':'确认删除'}}</button>
+    </div>
+  </div>
+</div>
+</main>
+</div>
+
+<script>
+const {createApp,ref,reactive,computed,nextTick,onMounted} = Vue;
+const PRIOS={P0:'高危',P1:'中危',P2:'低危'};
+createApp({
+setup(){
+  /* ---------- 基础 ---------- */
+  const tabs=[{id:'overview',name:'总览'},{id:'import',name:'导入中心'},{id:'events',name:'事件看板'},
+    {id:'triage',name:'研判模式',hint:'★'},{id:'alerts',name:'告警浏览'},{id:'chains',name:'攻击链'},{id:'internal',name:'内网视角'},{id:'ops',name:'运营中心'}];
+  function openScreen(){window.open('/screen.html');}
+  /* md 报告：BE 返回 {md,generated_at} JSON → Blob 下载（文件名带批次与日期） */
+  async function downloadReport(fmt){
+    try{
+      if(fmt==='docx'){location.href='/api/report/'+batchId.value+'/docx';return;}
+      const d=await api('/report/'+batchId.value);
+      const blob=new Blob([d.md||''],{type:'text/markdown;charset=utf-8'});
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='研判报告_批次'+batchId.value+'_'+(d.generated_at||'').slice(0,10)+'.md';
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+      toast('报告已生成下载','ok');
+    }catch(e){toast(e.message,'err');}
+  }
+  const tab=ref('overview');
+  const toasts=ref([]); let toastSeq=0;
+  function toast(msg,type='ok',opts={}){
+    const id=++toastSeq;
+    const t=reactive({id,msg,type,undo:opts.undo||null,left:'5:00'});
+    toasts.value.push(t);
+    if(t.undo){
+      const tick=setInterval(()=>{
+        const ms=t.undo.expire-Date.now();
+        if(ms<=0){clearInterval(tick);toasts.value=toasts.value.filter(x=>x.id!==id);}
+        else{const s=Math.floor(ms/1000);t.left=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+      },500);
+    }else setTimeout(()=>{toasts.value=toasts.value.filter(x=>x.id!==id)},opts.stay?15000:4000);
+  }
+  async function api(path,opts={}){
+    try{
+      const r=await fetch('/api'+path,opts);
+      if(r.status===501){const j=await r.json().catch(()=>({}));throw new Error(j.detail||'该功能三期开放');}
+      if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.detail||('HTTP '+r.status));}
+      return await r.json();
+    }catch(e){
+      if(e instanceof TypeError) throw new Error('无法连接后端。下一步：启动服务 python -m uvicorn app.main:app --host 127.0.0.1 --port 8090');
+      throw e;
+    }
+  }
+  const fmt=n=>(n==null?0:n).toLocaleString('en-US');
+  const pct=(a,b)=>b?Math.round(a/b*1000)/10:0;
+  function prioClass(e){const v=e.verdict;if(v==='false_positive')return'fp';if(v)return'done';return String(e.priority||'p2').toLowerCase();}
+  function verdictText(e){return e.verdict==='false_positive'?'误报':e.verdict==='confirmed'?'已确认':'未处置';}
+  function verdictClass(e){return e.verdict==='false_positive'?'fp':e.verdict?'done':'undone';}
+  function prioColor(e){return {'P0':'var(--p0)','P1':'var(--p1)','P2':'var(--p2)'}[e.priority];}
+
+  /* ---------- 批次 ---------- */
+  const batches=ref([]);
+  const batchId=ref(Number(localStorage.getItem('arpt.batch'))||null);
+  async function loadBatches(){
+    try{
+      const list=await api('/batches');
+      batches.value=list.map(b=>({...b,dedup_total:(b.files_json||[]).reduce((s,f)=>s+(f.dedup_drop||0),0)}));
+      if(!batchId.value&&batches.value.length)batchId.value=batches.value[0].id;
+      localStorage.setItem('arpt.batch',batchId.value||'');
+    }catch(e){toast(e.message,'err');}
+  }
+  function onBatchChange(){
+    localStorage.setItem('arpt.batch',batchId.value||'');
+    statFlip.value=false;
+    if(tab.value==='overview')loadStats();
+    else if(tab.value==='events')loadEvents();
+    else if(tab.value==='alerts')alGo(1);
+    else if(tab.value==='triage')initTriage();
+    else if(tab.value==='chains')loadChains();
+  }
+  function selectBatch(b){batchId.value=b.id;onBatchChange();go('overview');}
+
+  /* ---------- 总览 ---------- */
+  const st=reactive({summary:{},by_priority:[],by_rule:[],by_hour:[],top_src:[],trend:[]});
+  const statFlip=ref(false);
+  const chPie=ref(null),chRule=ref(null),chHour=ref(null),chSrc=ref(null),chTrend=ref(null);
+  const chartRefs={chPie,chRule,chHour,chSrc,chTrend};
+  const charts={};
+  function mkChart(name,opt){
+    if(typeof echarts==='undefined')return; /* CDN/vendor 未就绪时跳过，避免 console error */
+    const el=chartRefs[name].value; if(!el)return;
+    if(!charts[name])charts[name]=echarts.init(el);
+    charts[name].clear(); charts[name].setOption(opt);
+  }
+  function bindChartClicks(){
+    const on=(name,fn)=>{const c=charts[name];if(!c)return;c.off('click');c.on('click',fn);};
+    on('chPie',p=>{if(p.name)drillPriority(p.name.toUpperCase());});
+    on('chRule',p=>{if(p.name){alFilter.ruleId='';alFilter.q=p.name;go('alerts');alGo(1);}});
+    on('chSrc',p=>{if(p.name){alFilter.srcIp=p.name;go('alerts');alGo(1);}});
+    on('chHour',p=>{if(p.name!=null){const d=(batches.value.find(b=>b.id===batchId.value)||{}).created_at||'2026-11-26';
+      const hh=String(p.name).padStart(2,'0');
+      alFilter.time_from=d.slice(0,10)+' '+hh+':00'; alFilter.time_to=d.slice(0,10)+' '+hh+':59';
+      go('alerts');alGo(1);}});
+  }
+  function renderCharts(){
+    const C={P0:'#A32D2D',P1:'#854F0B',P2:'#3B6D11'};
+    mkChart('chPie',{tooltip:{trigger:'item'},legend:{bottom:0},
+      series:[{type:'pie',radius:['42%','68%'],
+        data:st.by_priority.map(p=>({name:p.priority,value:p.n,itemStyle:{color:C[p.priority]||'#888'}})),
+        label:{formatter:'{b} {c} ({d}%)'}}]});
+    mkChart('chRule',{tooltip:{},grid:{left:170,right:30,bottom:30,top:20},
+      xAxis:{type:'value'},yAxis:{type:'category',data:st.by_rule.map(r=>r.ruleName),inverse:true},
+      series:[{type:'bar',data:st.by_rule.map(r=>r.n),itemStyle:{color:'#1F4FA0'},barMaxWidth:18}]});
+    mkChart('chHour',{tooltip:{},grid:{left:50,right:30,bottom:30,top:20},
+      xAxis:{type:'category',data:st.by_hour.map(h=>h.h)},
+      yAxis:{type:'value'},
+      series:[{type:'line',data:st.by_hour.map(h=>h.n),smooth:true,areaStyle:{opacity:.15},itemStyle:{color:'#1F4FA0'}}]});
+    mkChart('chSrc',{tooltip:{},grid:{left:130,right:30,bottom:30,top:20},
+      xAxis:{type:'value'},yAxis:{type:'category',data:st.top_src.map(s=>s.srcIp),inverse:true},
+      series:[{type:'bar',data:st.top_src.map(s=>s.n),itemStyle:{color:'#A32D2D'},barMaxWidth:18}]});
+    if(st.trend&&st.trend.length){
+      mkChart('chTrend',{tooltip:{trigger:'axis'},legend:{bottom:0},
+        xAxis:{type:'category',data:st.trend.map(t=>t.date)},yAxis:{type:'value'},
+        series:[{name:'原始',type:'line',data:st.trend.map(t=>t.n_raw)},
+                {name:'事件',type:'line',data:st.trend.map(t=>t.n_events)},
+                {name:'P0',type:'line',data:st.trend.map(t=>t.p0),itemStyle:{color:C.P0}},
+                {name:'P1',type:'line',data:st.trend.map(t=>t.p1),itemStyle:{color:C.P1}}]});
+    }
+    bindChartClicks();
+  }
+  async function loadStats(){
+    if(!batchId.value)return;
+    try{
+      const d=await api('/stats/'+batchId.value);
+      Object.assign(st,d);
+      loadAiEffect(); loadLlmCfg();
+      await nextTick();
+      statFlip.value=true;
+      renderCharts();
+    }catch(e){toast(e.message,'err');}
+  }
+  function drillPriority(p){evFilter.priority=p;evFilter.verdict='';go('events');loadEvents();}
+
+  /* ---------- 导入中心 ---------- */
+  const stdFields=['time','srcIp','srcPort','destIp','destPort','ruleId','ruleName','severity','appProtocol','payload'];
+  const impFiles=ref([]); const impName=ref(''); const impBusy=ref(false);
+  const preview=ref(null); const mapEdit=reactive({});
+  const job=ref(null); let jobTimer=null;
+  function onFiles(e){impFiles.value=[...e.target.files];preview.value=null;}
+  async function doPreview(){
+    if(!impFiles.value.length)return;
+    impBusy.value=true;
+    try{
+      const fd=new FormData(); fd.append('file',impFiles.value[0]);
+      const p=await api('/import/preview',{method:'POST',body:fd});
+      preview.value=p;
+      Object.keys(mapEdit).forEach(k=>delete mapEdit[k]);
+      Object.assign(mapEdit,p.suggested_map||{});
+      if(!impName.value)impName.value=impFiles.value[0].name.replace(/\.[^.]+$/,'');
+    }catch(e){toast(e.message+'（下一步：检查文件编码或换用 UTF-8 导出重试）','err');}
+    impBusy.value=false;
+  }
+  async function doImport(){
+    impBusy.value=true;
+    try{
+      const fd=new FormData();
+      impFiles.value.forEach(f=>fd.append('files',f));
+      fd.append('name',impName.value||('批次 '+new Date().toLocaleString()));
+      fd.append('mapping_json',JSON.stringify(mapEdit));
+      if(impTemplateId.value)fd.append('template_id',impTemplateId.value);
+      const r=await api('/batches',{method:'POST',body:fd});
+      job.value={id:r.job_id,status:'pending',progress:0,message:'排队中...',statusText:'排队'};
+      toast('跑批任务已提交，开始轮询进度','ok');
+      pollJob(r.job_id,r.batch_id);
+    }catch(e){toast(e.message,'err');}
+    impBusy.value=false;
+  }
+  function pollJob(jid,bid){
+    clearInterval(jobTimer);
+    jobTimer=setInterval(async()=>{
+      try{
+        const j=await api('/jobs/'+jid);
+        job.value={...j,id:jid,statusText:{pending:'排队',running:'运行中',done:'完成',failed:'失败'}[j.status]||j.status};
+        if(j.status==='done'||j.status==='failed'){
+          clearInterval(jobTimer);
+          if(j.status==='done'){
+            toast('跑批完成！即将跳转事件看板','ok');
+            await loadBatches();
+            batchId.value=bid; localStorage.setItem('arpt.batch',bid);
+            setTimeout(()=>go('events'),1200);
+          }else toast('跑批失败：'+j.message+'（下一步：检查引擎日志后重新导入）','err',{stay:true});
+        }
+      }catch(e){clearInterval(jobTimer);toast(e.message,'err');}
+    },1000);
+  }
+  function fileListText(b){return (b.files_json||[]).map(f=>f.file+'('+f.rows+'行/去重'+f.dedup_drop+')').join('；')||'—';}
+  const assets=ref([]); const assetJson=ref('');
+  async function loadAssets(){try{assets.value=await api('/assets')}catch(e){assets.value=[]}}
+  async function importAssets(){
+    try{
+      const items=JSON.parse(assetJson.value);
+      await api('/assets/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:items})});
+      toast('资产导入成功 '+items.length+' 条'); assetJson.value=''; loadAssets();
+    }catch(e){toast('资产导入失败：'+e.message+'（下一步：检查 JSON 数组格式，每个元素需含 type/value）','err');}
+  }
+  /* ---------- v1.5 资产台账上传 + AI 整理 ---------- */
+  const assetToken=ref(''); const assetCols=ref([]); const assetRowsN=ref(0);
+  const assetBusy=ref(false); const assetDraft=ref(null);
+  function assetOnFile(ev){
+    const f=ev.target.files[0]||null; ev.target.value='';
+    assetDraft.value=null; assetToken.value='';
+    if(!f)return;
+    assetBusy.value=true;
+    const fd=new FormData(); fd.append('file',f);
+    api('/assets/upload',{method:'POST',body:fd})
+      .then(d=>{assetToken.value=d.token;assetCols.value=d.columns;assetRowsN.value=d.rows;
+        toast('台账解析成功：'+d.rows+' 行 '+d.columns.length+' 列，可点「AI 整理列映射」','ok');})
+      .catch(e=>toast('台账解析失败：'+e.message,'err'))
+      .finally(()=>{assetBusy.value=false;});
+  }
+  async function assetAiDraft(){
+    if(!assetToken.value){toast('请先上传台账文件','err');return;}
+    assetBusy.value=true;
+    try{
+      const d=await api('/assets/ai_draft',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({token:assetToken.value})});
+      assetDraft.value=d;
+      const w=(d.warnings||[]).concat(d.skipped_rows?[d.skipped_rows+' 行未解析出有效 IP']:[]);
+      toast('AI 映射完成：'+d.items_total+' 条草稿（唯一 IP '+d.unique_ips+'），请核对预览后确认导入'
+        +(d.spec.notes?('（AI：'+d.spec.notes+'）'):'')+(w.length?(' ⚠ '+w.join('；')):''),w.length?'warn':'ok');
+    }catch(e){toast('AI 整理失败：'+e.message,'err');}
+    assetBusy.value=false;
+  }
+  async function assetApply(){
+    if(!assetDraft.value){toast('先生成 AI 草稿','err');return;}
+    assetBusy.value=true;
+    try{
+      const d=await api('/assets/apply',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({token:assetToken.value})});
+      toast('已导入 '+d.imported+' 条资产（唯一 IP '+d.unique_ips+'）到资产表，跑批时自动渲染','ok');
+      assetDraft.value=null; assetToken.value=''; loadAssets();
+    }catch(e){toast('导入失败：'+e.message,'err');}
+    assetBusy.value=false;
+  }
+
+  /* ---------- 事件看板 ---------- */
+  const evFilter=reactive({priority:'',verdict:'',src:'',q:''});
+  const events=ref([]); const evSel=ref(null);
+  /* v1.4：llmtag 三态色标（threat 红/FP 蓝/uncertain 黄/人工灰优先） */
+  function llmTag(e){
+    const src=String(e.verdict_source||'');
+    /* 人工已写入 verdict → 灰色"已处置"优先于 AI 标签 */
+    if(e.verdict && !src.startsWith('llm')) return {cls:'llm-done',text:'已处置'};
+    let s=e.llm_suggestion||'';
+    if(!s && src==='llm_auto' && e.verdict==='false_positive') s='false_positive';
+    if(s==='threat' && !e.verdict) return {cls:'llm-threat',text:'AI✓ 确证威胁'};
+    if(s==='false_positive') return {cls:'llm-fp',text:'AI✗ 误报'};
+    if(s==='uncertain') return {cls:'llm-unc',text:'AI? 待复核'};
+    return null;
+  }
+  /* v1.4：AI 效果口径（/api/llm/effect），摘要条/总览卡同源 */
+  const aiEffect=reactive({ai_judged:0,auto_fp:0,ai_threat_pending:0,ai_uncertain:0,human_pending:0,queue_before:0,queue_removed_pct:0});
+  async function loadAiEffect(){
+    if(!batchId.value)return;
+    try{Object.assign(aiEffect,await api('/llm/effect?batch_id='+batchId.value));}catch(e){}
+  }
+  /* v1.5：批量 AI 研判触发（v1.4 只有接口没入口——效果为 0 的根因） */
+  const aiBatchBusy=ref(false); const aiBatchJob=ref(null); let aiBatchTimer=null;
+  async function llmBatchRun(scope){
+    if(aiBatchBusy.value){toast('已有批量任务在跑，等它完成','warn');return;}
+    aiBatchBusy.value=true;
+    try{
+      const d=await api('/llm/judge_batch',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({batch_id:batchId.value,scope:scope})});
+      if(!d.total){toast('该范围内没有待 AI 研判的事件，队列已是最新','ok');aiBatchBusy.value=false;return;}
+      aiBatchJob.value={id:d.job_id,status:'pending',progress:0,message:'排队 '+d.total+' 条',statusText:'排队'};
+      toast('批量 AI 研判已启动：'+d.total+' 条（后台执行，进度条实时刷新，完成自动更新效果卡）','ok');
+      pollLlmJob(d.job_id);
+    }catch(e){toast('启动失败：'+e.message,'err');aiBatchBusy.value=false;}
+  }
+  async function pollLlmJob(jid){
+    clearTimeout(aiBatchTimer);
+    try{
+      const j=await api('/jobs/'+jid);
+      aiBatchJob.value={...j,id:jid,statusText:{pending:'排队',running:'运行中',done:'完成',failed:'失败'}[j.status]||j.status};
+      if(j.status==='done'||j.status==='failed'){
+        aiBatchBusy.value=false;
+        await loadAiEffect();
+        toast(j.status==='done'?('批量 AI 研判完成：'+j.message):('批量 AI 研判失败：'+j.message),
+          j.status==='done'?'ok':'err');
+        return;
+      }
+      aiBatchTimer=setTimeout(()=>pollLlmJob(jid),2000);
+    }catch(e){aiBatchTimer=setTimeout(()=>pollLlmJob(jid),3000);}
+  }
+  /* v1.5.1 批次合并查看 */
+  const chkBatch=reactive({});
+  const mergeMode=ref(false); const mergeIds=ref([]); const mergeNames=ref({});
+  const batchSelCount=computed(()=>Object.values(chkBatch).filter(Boolean).length);
+  function clearBatchChk(){Object.keys(chkBatch).forEach(k=>delete chkBatch[k]);}
+  function startMerge(){
+    const ids=Object.keys(chkBatch).filter(k=>chkBatch[k]).map(Number).sort((a,b)=>a-b);
+    if(ids.length<2){toast('至少勾选 2 个批次','err');return;}
+    mergeIds.value=ids; mergeMode.value=true; clearEvChecked();
+    go('events');
+  }
+  function exitMerge(){mergeMode.value=false;mergeIds.value=[];mergeNames.value={};loadEvents();}
+  /* v1.5.1 采纳 AI 误报建议 */
+  const adoptModal=ref(false); const adoptMin=ref(60); const adoptBusy=ref(false);
+  async function doAdopt(){
+    adoptBusy.value=true;
+    try{
+      const d=await api('/llm/adopt_fp',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({batch_id:batchId.value,min_confidence:adoptMin.value})});
+      if(d.adopted){toast('已采纳 '+d.adopted+' 条 AI 误报建议（队列降噪生效），可在事件看板按「判定来源=LLM 相关」复核','ok');}
+      else{toast('没有满足条件的 AI 误报建议（未处置且置信达标）','warn');}
+      adoptModal.value=false;
+      await loadAiEffect();
+    }catch(e){toast('采纳失败：'+e.message,'err');}
+    adoptBusy.value=false;
+  }
+
+  async function loadEvents(){
+    if(!batchId.value && !mergeMode.value)return;
+    try{
+      const p=new URLSearchParams({limit:200,offset:0});
+      if(mergeMode.value && mergeIds.value.length){
+        p.set('batch_ids',mergeIds.value.join(','));
+      } else {
+        p.set('batch_id',batchId.value);
+      }
+      if(evFilter.priority)p.set('priority',evFilter.priority);
+      if(evFilter.verdict&&evFilter.verdict!=='unhandled')p.set('verdict',evFilter.verdict);
+      if(evFilter.q)p.set('q',evFilter.q);
+      const d=await api('/events?'+p.toString());
+      let rows=d.rows||[];
+      if(d.batch_names && Object.keys(d.batch_names).length)mergeNames.value=d.batch_names;
+      if(evFilter.verdict==='unhandled')rows=rows.filter(e=>!e.verdict);
+      if(evFilter.src==='llm_pending')rows=rows.filter(e=>String(e.verdict_source||'').startsWith('llm')&&!e.verdict);
+      else if(evFilter.src==='llm')rows=rows.filter(e=>String(e.verdict_source||'').startsWith('llm'));
+      events.value=rows;
+      loadAiEffect();
+    }catch(e){toast(e.message,'err');}
+  }
+  async function openEvent(e){openEventById(e.id);}
+  /* 行内折叠展开：懒加载事件详情，缓存复用 */
+  const evExpanded=reactive({});
+  function fmtSamples(d){
+    if(d.samples&&d.samples.length){
+      const SEP='\n\n'+'─'.repeat(46)+'\n\n';
+      return d.samples.map(s=>{
+        const p=(s.payload&&s.payload!=='NULL')?s.payload:null;
+        const r=s.raw&&s.raw!=='NULL'?s.raw:null;
+        return '['+(s.line_no!=null?('告警#'+s.id):s.id)+'] '+s.time+'  '+s.srcIp+':'+s.srcPort+' → '+s.destIp+':'+s.destPort
+          +(p?'\n载荷: '+p:r?'\n原始行: '+r:'\n(该告警无载荷/原始数据)');
+      }).join(SEP);
+    }
+    return typeof d.raw_parsed==='string'?d.raw_parsed:JSON.stringify(d.raw_parsed,null,1);
+  }
+  async function toggleEvExpand(e){
+    if(evExpanded[e.id]&&evExpanded[e.id]!=='loading'){delete evExpanded[e.id];return;}
+    if(evExpanded[e.id]==='loading')return;
+    evExpanded[e.id]='loading';
+    try{
+      const d=await api('/events/'+e.id);
+      d.raw_parsed_text=fmtSamples(d);
+      evExpanded[e.id]=d;
+    }catch(err){delete evExpanded[e.id];toast(err.message,'err');}
+  }
+  async function openEventById(id){
+    try{
+      const d=await api('/events/'+id);
+      d.raw_parsed_text=fmtSamples(d);
+      d.score_explain=d.score_explain_parsed||null;
+      evSel.value=d;
+      loadWorkflow(id);
+    }catch(e){toast(e.message,'err');}
+  }
+
+  /* ---------- 判定 / 撤销 ---------- */
+  const undoAvail=ref(null);
+  async function judge(e,verdict,note){
+    try{
+      await api('/feedback/'+e.id,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({verdict:verdict,note:note||'',add_whitelist:verdict==='false_positive'})});
+      undoAvail.value=e.id;
+      toast((verdict==='confirmed'?'✅ 已确认威胁 ':'🔵 已标记误报 ')+'#'+e.id+' · 5 分钟内可撤销','ok',{undo:{id:e.id,expire:Date.now()+5*60*1000}});
+      if(tab.value==='triage'){
+        triDone.value++;
+        triQueue.value=triQueue.value.filter(x=>x.id!==e.id);
+        if(triPos.value>=triQueue.value.length)triPos.value=Math.max(0,triQueue.value.length-1);
+        await afterTriMove();
+      }else{
+        if(evSel.value&&evSel.value.id===e.id){evSel.value.verdict=verdict;loadWorkflow(e.id);}
+        loadEvents();
+      }
+    }catch(err){toast(err.message,'err');}
+  }
+  async function doUndo(eid){
+    try{
+      await api('/feedback/'+eid+'/undo',{method:'POST'});
+      undoAvail.value=null;
+      toasts.value=toasts.value.filter(t=>!t.undo||t.undo.id!==eid);
+      toast('已撤销 #'+eid+' 的处置，状态恢复为未处置','ok');
+      if(tab.value==='triage'){
+        const i=triQueue.value.findIndex(e=>e.id===eid);
+        if(i>=0){triPos.value=i;saveTriPos();if(triCard.value)await hydrateCard(triCard.value);}
+        else initTriage();
+        triDone.value=Math.max(0,triDone.value-1);
+      }else{loadEvents();if(evSel.value&&evSel.value.id===eid)openEventById(eid);}
+    }catch(e){toast(e.message,'err');}
+  }
+
+  /* ---------- 研判模式 ---------- */
+  const triQueue=ref([]); const triPos=ref(0); const triExpand=ref(false);
+  const triPrioOverride=ref(''); const helpOpen=ref(false);
+  const triDone=ref(0); const triTotal=ref(0);
+  const triCard=computed(()=>triQueue.value[triPos.value]||null);
+  const triPct=computed(()=>triTotal.value?Math.round(triDone.value/triTotal.value*100):0);
+  const posKey=computed(()=>'arpt.triage.pos.'+batchId.value);
+  function saveTriPos(){if(batchId.value)localStorage.setItem(posKey.value,triPos.value);}
+  async function initTriage(){
+    if(!batchId.value)return;
+    try{
+      await loadLlmCfg(); /* v1.4：自动预审依赖 enabled 开关，先进卡先取配置 */
+      const dl=await api('/events?batch_id='+batchId.value+'&limit=500&offset=0');
+      const rows=dl.rows||[];
+      const rank={P0:0,P1:1,P2:2};
+      /* v1.4：AI 建议 threat 的事件置顶（在 P0→P2、分数降序之前） */
+      triQueue.value=rows.filter(e=>!e.verdict)
+        .sort((a,b)=>((b.llm_suggestion==='threat'?1:0)-(a.llm_suggestion==='threat'?1:0))
+          ||(rank[a.priority]-rank[b.priority])||(b.score-a.score));
+      const today=new Date().toISOString().slice(0,10);
+      triDone.value=rows.filter(e=>e.verdict&&String(e.verdict_at||'').slice(0,10)===today).length;
+      triTotal.value=triDone.value+triQueue.value.length;
+      const saved=Number(localStorage.getItem(posKey.value))||0;
+      triPos.value=Math.min(saved,Math.max(0,triQueue.value.length-1));
+      triExpand.value=false; triPrioOverride.value=''; undoAvail.value=null;
+      if(triCard.value)await hydrateCard(triCard.value);
+    }catch(e){toast(e.message,'err');}
+  }
+  async function hydrateCard(c){
+    try{
+      const d=await api('/events/'+c.id);
+      c.raw_parsed_text=typeof d.raw_parsed==='string'?d.raw_parsed:JSON.stringify(d.raw_parsed,null,1);
+      c.raw=d.raw||''; c.score_explain=d.score_explain_parsed||null;
+    }catch(e){c.raw_parsed_text='（载荷加载失败：'+e.message+'）';c.raw='';}
+    loadWorkflow(c.id);
+    loadTriLlm(c.id);
+  }
+  /* ---------- 三期：AI 预审（localStorage per 事件常驻） ---------- */
+  const triLlmRes=ref(null); const triPreBusy=ref(false);
+  const triLlmKey=id=>'arpt.llm.judge.'+id;
+  function loadTriLlm(id){
+    const s=localStorage.getItem(triLlmKey(id));
+    triLlmRes.value=s?JSON.parse(s):null;
+    /* v1.4：进卡自动预审 —— llm enabled 且无缓存时自动调 judge（有缓存直接复用） */
+    if(!s&&llmCfg.enabled&&!triPreBusy.value)triPrejudge();
+  }
+  async function triPrejudge(){
+    const c=triCard.value; if(!c||triPreBusy.value)return;
+    triPreBusy.value=true;
+    try{
+      const r=await api('/llm/judge/'+c.id,{method:'POST'});
+      triLlmRes.value=r;
+      localStorage.setItem(triLlmKey(c.id),JSON.stringify(r));
+      toast('#'+c.id+' AI 预审完成'+(r.cached?'（缓存命中）':'')+'：'+(r.verdict||'待复核')+' '+r.confidence+'%','ok');
+    }catch(e){toast('AI 预审失败：'+e.message,'err');}
+    triPreBusy.value=false;
+  }
+  function triAdopt(){
+    const r=triLlmRes.value; const c=triCard.value;
+    if(!r||!c)return;
+    if(r.verdict==='confirmed')triJudge('confirmed');
+    else if(r.verdict==='false_positive')triJudge('false_positive');
+    else toast('建议为待复核（uncertain），请人工判定','warn');
+  }
+  /* v1.4：预审三态统一色标 / threat 预填态 / kill_chain 与演练徽标 */
+  const triLlmTag=computed(()=>{
+    const v=triLlmRes.value&&triLlmRes.value.verdict;
+    if(v==='confirmed')return{cls:'llm-threat',text:'AI✓ 确证威胁'};
+    if(v==='false_positive')return{cls:'llm-fp',text:'AI✗ 误报'};
+    return{cls:'llm-unc',text:'AI? 待复核'};
+  });
+  const triPrefill=computed(()=>!!(triLlmRes.value&&triLlmRes.value.verdict==='confirmed'));
+  const triLlmStage=computed(()=>(triLlmRes.value&&triLlmRes.value.kill_chain_stage)||triCard.value&&triCard.value.llm_kill_chain||'');
+  const triLlmExercise=computed(()=>!!(triLlmRes.value&&triLlmRes.value.exercise_suspected)||(triCard.value&&triCard.value.llm_exercise));
+  const triWfNext=computed(()=>{
+    if(!triCard.value)return [];
+    const cur=(wfSel.value&&wfSel.value.current)||triCard.value.workflow||'待研判';
+    return WF_NEXT[cur]||[];
+  });
+  async function afterTriMove(){
+    saveTriPos(); triExpand.value=false; triPrioOverride.value='';
+    if(triCard.value)await hydrateCard(triCard.value);
+  }
+  function triNext(){triPos.value=Math.min(triPos.value+1,triQueue.value.length-1);afterTriMove();}
+  function triPrev(){triPos.value=Math.max(triPos.value-1,0);afterTriMove();}
+  function triGrade(p){triPrioOverride.value=p;toast('卡片定级覆盖为 '+p+'（'+PRIOS[p]+'），按 E/F 提交','warn');}
+  function triJudge(verdict){
+    const c=triCard.value; if(!c)return;
+    judge(c,verdict,triPrioOverride.value?('severity 覆盖为 '+triPrioOverride.value):'');
+  }
+  function triKey(e){
+    const k=e.key;
+    if(k==='j'||k==='J'){e.preventDefault();triNext();}
+    else if(k==='k'||k==='K'){e.preventDefault();triPrev();}
+    else if(k===' '){e.preventDefault();triExpand.value=!triExpand.value;}
+    else if(k==='1'){e.preventDefault();triGrade('P0');}
+    else if(k==='2'){e.preventDefault();triGrade('P1');}
+    else if(k==='3'){e.preventDefault();triGrade('P2');}
+    else if(k==='e'||k==='E'){e.preventDefault();triJudge('confirmed');}
+    else if(k==='f'||k==='F'){e.preventDefault();triJudge('false_positive');}
+    else if(k==='u'||k==='U'){e.preventDefault();if(undoAvail.value)doUndo(undoAvail.value);}
+    else if(k==='?'){e.preventDefault();helpOpen.value=!helpOpen.value;}
+    else if(k==='Escape'){helpOpen.value=false;}
+  }
+
+  /* ---------- 告警浏览 ---------- */
+  const alCols=reactive([
+    {k:'time',name:'时间',on:true},{k:'srcIp',name:'源IP',on:true},{k:'srcPort',name:'源端口',on:true},
+    {k:'destIp',name:'目的IP',on:true},{k:'destPort',name:'目的端口',on:true},{k:'ruleId',name:'规则ID',on:false},
+    {k:'ruleName',name:'规则名',on:true},{k:'severity',name:'severity',on:true},{k:'appProtocol',name:'协议',on:false}]);
+  const alColsOn=computed(()=>alCols.filter(c=>c.on));
+  const alFilter=reactive({time_from:'',time_to:'',ruleId:'',srcIp:'',destIp:'',port:'',severity:'',q:''});
+  const alRows=ref([]); const alTotal=ref(0); const alPage=ref(1);
+  const alPages=computed(()=>Math.max(1,Math.ceil(alTotal.value/50)));
+  const alSortK=ref(''); const alSortDir=ref('desc');
+  const alSel=ref(null); const alPayloadHtml=ref('');
+  function alSortMark(k){return alSortK.value===k?(alSortDir.value==='asc'?'▲':'▼'):'';}
+  function alSort(k){if(alSortK.value===k)alSortDir.value=alSortDir.value==='asc'?'desc':'asc';else{alSortK.value=k;alSortDir.value='asc';}alGo(1);}
+  function colsKey(){return 'arpt.alerts.cols.'+batchId.value;}
+  function saveCols(){if(batchId.value)localStorage.setItem(colsKey(),JSON.stringify(alCols.map(c=>c.on)));}
+  function restoreCols(){if(!batchId.value)return;const s=localStorage.getItem(colsKey());
+    if(s){try{JSON.parse(s).forEach((v,i)=>{if(alCols[i])alCols[i].on=v;});}catch(e){}}}
+  function resetAlFilter(){Object.assign(alFilter,{time_from:'',time_to:'',ruleId:'',srcIp:'',destIp:'',port:'',severity:'',q:''});alGo(1);}
+  async function alGo(page){
+    if(!batchId.value)return;
+    alPage.value=page||1; restoreCols();
+    try{
+      const p=new URLSearchParams({batch_id:batchId.value,page:alPage.value,size:50});
+      for(const[k,v]of Object.entries(alFilter))if(v)p.set(k,v);
+      if(alSortK.value)p.set('sort',alSortK.value+':'+alSortDir.value);
+      const d=await api('/alerts?'+p.toString());
+      alRows.value=d.rows; alTotal.value=d.total;
+    }catch(e){toast(e.message,'err');}
+  }
+  async function openAlert(r){
+    try{
+      alSel.value=await api('/alerts/'+r.id);
+      const kw=(alFilter.q||'').trim();
+      let pl=alSel.value.payload||'（无载荷）';
+      if(kw){const esc=kw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        pl=pl.replace(new RegExp('('+esc+')','gi'),'<mark>$1</mark>');}
+      alPayloadHtml.value=pl;
+    }catch(e){toast(e.message,'err');}
+  }
+
+  /* ---------- 运营中心 ---------- */
+  const promptTemplate=ref('加载中...'); const golden=ref([]); const audit=ref([]);
+  const regressBusy=ref(false); const regressOut=ref('');
+  /* ---------- 三期：LLM 配置卡 ---------- */
+  const llmCfg=reactive({enabled:false,provider:'openai_compat',base_url:'',model:'',max_concurrency:4,sensitive_only_local:false,proxy:'',has_key:false,broken:false});
+  const llmKey=ref(''); const llmTest=ref(null); const llmBusy=ref(false);
+  async function loadLlmCfg(){
+    try{const c=await api('/llm/config');Object.assign(llmCfg,c);}
+    catch(e){toast('LLM 配置读取失败：'+e.message,'err');}
+  }
+  async function saveLlmCfg(){
+    llmBusy.value=true;
+    try{
+      await api('/llm/config',{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({enabled:llmCfg.enabled,provider:'openai_compat',base_url:llmCfg.base_url,
+          api_key:llmKey.value, /* 后端 llm.save_cfg 只读 api_key */
+          model:llmCfg.model,max_concurrency:llmCfg.max_concurrency,
+          sensitive_only_local:llmCfg.sensitive_only_local,proxy:llmCfg.proxy||''})});
+      llmKey.value='';
+      toast('LLM 配置已保存'+(llmCfg.has_key?'（Key 未变更）':''),'ok');
+      loadLlmCfg();
+    }catch(e){toast('保存失败：'+e.message,'err');}
+    llmBusy.value=false;
+  }
+  async function testLlm(){
+    llmBusy.value=true; llmTest.value=null;
+    try{llmTest.value=await api('/llm/test',{method:'POST'});}
+    catch(e){llmTest.value={ok:false,error:e.message};}
+    llmBusy.value=false;
+  }
+  /* ---------- 三期：提示词编辑器 ---------- */
+  const promptEd=reactive({version:'',template:'',regress_pass:null});
+  const promptBusy=ref(false); const regressRes=ref(null);
+  async function loadPrompt(){
+    try{
+      const p=await api('/prompt');
+      if(typeof p==='string')promptEd.template=p;
+      else{promptEd.version=p.version??'';promptEd.template=p.template||'';promptEd.regress_pass=p.regress_pass??null;}
+    }catch(e){promptEd.template='（提示词读取失败：'+e.message+'）';}
+  }
+  async function savePrompt(){
+    promptBusy.value=true;
+    try{
+      const r=await api('/prompt',{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({template:promptEd.template})});
+      toast('提示词已保存为新版本 '+(r&&r.version!=null?r.version:'?'),'ok');
+      loadPrompt();
+    }catch(e){toast('保存失败：'+e.message+'（rate≥90 才允许生效）','err');}
+    promptBusy.value=false;
+  }
+  async function runPromptRegress(){
+    promptBusy.value=true; regressRes.value=null;
+    try{regressRes.value=await api('/prompt/regress',{method:'POST'});}
+    catch(e){toast('回归失败：'+e.message,'err');}
+    promptBusy.value=false;
+  }
+  /* ---------- 三期：IOC 表 ---------- */
+  const iocs=ref([]);
+  async function loadIocs(){
+    if(!batchId.value){iocs.value=[];return;}
+    try{
+      const d=await api('/iocs?batch_id='+batchId.value);
+      iocs.value=d.rows||[]; /* 后端返回 {total,rows}，取 rows 聚合数组 */
+    }catch(e){iocs.value=[];}
+  }
+  async function loadOps(){
+    loadLlmCfg(); loadPrompt(); loadIocs();
+    try{golden.value=await api('/golden')}catch(e){golden.value=[]}
+    try{audit.value=await api('/audit')}catch(e){audit.value=[]}
+    loadTemplates();
+  }
+  async function doRegress(){
+    regressBusy.value=true;
+    try{const r=await api('/regress',{method:'POST'});regressOut.value=r.output||JSON.stringify(r,null,1);}
+    catch(e){regressOut.value='回归失败：'+e.message;}
+    regressBusy.value=false;
+  }
+
+  /* ---------- 三期：批次删除（二次确认） ---------- */
+  const delBatch=ref(null); const delBatchSure=ref(false); const delBusy=ref(false);
+  function delBatchAsk(b){delBatch.value=b;delBatchSure.value=false;}
+  async function delBatchDo(){
+    const b=delBatch.value; if(!b)return;
+    delBusy.value=true;
+    try{
+      const r=await api('/batches/'+b.id,{method:'DELETE'});
+      /* 后端返回 {ok,deleted:批次名,rows_deleted:{表:行数}} → 汇总行数展示 */
+      const n=r&&r.rows_deleted?Object.values(r.rows_deleted).reduce((s,v)=>s+(v||0),0):null;
+      toast('批次 #'+b.id+' 已删除'+(n!=null?('（级联删除 '+n+' 行）'):'')+'，audit_log 已留痕','ok');
+      delBatch.value=null;
+      if(batchId.value===b.id)batchId.value=null;
+      await loadBatches();
+      if(tab.value==='overview')loadStats();
+    }catch(e){toast('删除失败：'+e.message,'err');}
+    delBusy.value=false;
+  }
+
+  /* ---------- 二期：模板库 ---------- */
+  const templates=ref([]); const impTemplateId=ref('');
+  const tplModal=ref(false);
+  const tplForm=reactive({id:null,name:'',platform:'',grain:'alert',columns:{},value_maps:{}});
+  function parseMJ(t){try{return typeof t.mapping_json==='string'?JSON.parse(t.mapping_json||'{}'):(t.mapping_json||{});}catch(e){return {};}}
+  async function loadTemplates(){try{templates.value=await api('/templates');}catch(e){templates.value=[];}}
+  function tplName(id){const t=templates.value.find(x=>x.id===id);return t?t.name:('#'+id);}
+  function tplCols(t){const c=parseMJ(t).columns||{};return Object.entries(c).filter(([,v])=>v).map(([k,v])=>k+'→'+v).join('、')||'—';}
+  function tplVm(t){const m=parseMJ(t).value_maps||{};const s=m.severity||{};
+    return Object.entries(s).map(([k,v])=>k+'→'+v).join('、')||'—';}
+  function tplNew(){Object.assign(tplForm,{id:null,name:'',platform:'',grain:'alert',columns:{},value_maps:{}});
+    if(preview.value)(preview.value.columns||[]).forEach(c=>tplForm.columns[c]='');
+    tplModal.value=true;}
+  function tplEdit(t){const mj=parseMJ(t);
+    Object.assign(tplForm,{id:t.id,name:t.name,platform:t.platform||'',grain:t.grain||'alert',
+      columns:{...(mj.columns||{})},value_maps:{...((mj.value_maps||{}).severity||{})}});
+    if(!Object.keys(tplForm.columns).length)stdFields.forEach(f=>tplForm.columns[f]=f);
+    tplModal.value=true;}
+  function tplFromPreview(){
+    Object.assign(tplForm,{id:null,name:impName.value||(preview.value&&preview.value.file||'').replace(/\.[^.]+$/,''),
+      platform:'',grain:preview.value&&preview.value.suggested_grain||'alert',columns:{...mapEdit},value_maps:{}});
+    (preview.value&&preview.value.columns||[]).forEach(c=>{if(!(c in tplForm.columns))tplForm.columns[c]=mapEdit[c]||'';});
+    tplModal.value=true;}
+  function useMatchedTemplate(){
+    const t=templates.value.find(x=>x.id===preview.value.matched_template_id);
+    if(!t)return;
+    const mj=parseMJ(t);
+    Object.keys(mapEdit).forEach(k=>delete mapEdit[k]);
+    Object.assign(mapEdit,mj.columns||{});
+    impTemplateId.value=t.id;
+    toast('已应用模板「'+t.name+'」的字段映射，导入时将携带 template_id='+t.id,'ok');}
+  function renameVmKey(oldK,newK){
+    if(newK===oldK||!newK)return;
+    const v=tplForm.value_maps[oldK];
+    const entries=Object.entries(tplForm.value_maps).map(([k,val])=>[k===oldK?newK:k,val]);
+    Object.keys(tplForm.value_maps).forEach(k=>delete tplForm.value_maps[k]);
+    entries.forEach(([k,val])=>tplForm.value_maps[k]=val);}
+  /* v1.5：AI 自动生成模板草稿（LLM 只出草稿，人工在向导核对后保存） */
+  const aiBusy=ref(false);
+  async function tplAiDraft(){
+    if(!preview.value){toast('请先选文件并点「预览并确认映射」，AI 需要列名与样例值','err');return;}
+    aiBusy.value=true;
+    try{
+      const d=await api('/templates/ai_draft',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({columns:preview.value.columns,sample_rows:preview.value.sample_rows})});
+      const g=d.draft||{};
+      Object.assign(tplForm,{id:null,name:g.name||'',platform:g.platform||'',grain:g.grain||'alert',
+        columns:{...(g.columns||{})},value_maps:{...(g.value_maps||{})}});
+      (preview.value.columns||[]).forEach(c=>{if(!(c in tplForm.columns))tplForm.columns[c]='';});
+      Object.keys(mapEdit).forEach(k=>delete mapEdit[k]);
+      Object.assign(mapEdit,g.columns||{});
+      tplModal.value=true;
+      const w=(d.warnings||[]).slice();
+      if((g.unmatched||[]).length)w.push('AI 未映射的列：'+g.unmatched.join('、'));
+      toast('AI 草稿已填入模板向导，请核对映射后保存'+(g.notes?('（AI 说明：'+g.notes+'）'):'')
+        +(w.length?(' ⚠ '+w.join('；')):''),w.length?'warn':'ok');
+    }catch(e){toast('AI 生成模板失败：'+e.message,'err');}
+    aiBusy.value=false;
+  }
+  async function tplSave(){
+    if(!tplForm.name.trim()){toast('请填写模板名','err');return;}
+    const mj={columns:{...tplForm.columns},value_maps:{severity:{...tplForm.value_maps}}};
+    try{
+      const opt={method:tplForm.id?'PUT':'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name:tplForm.name.trim(),platform:tplForm.platform,grain:tplForm.grain,mapping_json:mj})};
+      await api('/templates'+(tplForm.id?('/'+tplForm.id):''),opt);
+      toast('模板已保存：'+tplForm.name,'ok');
+      tplModal.value=false; loadTemplates();
+    }catch(e){toast(e.message+'（409 重名请换名称）','err');}}
+  async function tplDelete(t){
+    if(!confirm('确认删除模板「'+t.name+'」？'))return;
+    try{await api('/templates/'+t.id,{method:'DELETE'});toast('模板已删除','ok');loadTemplates();}
+    catch(e){toast(e.message,'err');}}
+
+  /* ---------- 二期：工单流 ---------- */
+  const WF_NEXT={'待研判':['研判中','已确认'],'研判中':['已确认'],'已确认':['已处置'],'已处置':['已闭环'],'已闭环':[]};
+  const wfSel=ref(null);
+  const wfNext=computed(()=>wfSel.value?(WF_NEXT[wfSel.value.current]||[]):[]);
+  function wfClass(s){return {'待研判':'undone','研判中':'fp','已确认':'p1','已处置':'p2','已闭环':'done'}[s]||'undone';}
+  async function loadWorkflow(eid){
+    try{wfSel.value=await api('/workflow/'+eid);}catch(e){wfSel.value=null;}}
+  async function doWorkflow(eid,to){
+    try{
+      await api('/workflow/'+eid,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:to,note:''})});
+      toast('工单 #'+eid+' 已流转：'+to,'ok');
+      await loadWorkflow(eid);
+      if(evSel.value&&evSel.value.id===eid)evSel.value.workflow=to;
+      loadEvents();
+    }catch(e){toast(e.message,'err');}}
+
+  /* ---------- 二期：批量操作 ---------- */
+  const evChecked=reactive({});
+  const evCheckedCount=computed(()=>Object.values(evChecked).filter(Boolean).length);
+  const evAllChecked=computed(()=>events.value.length>0&&events.value.every(e=>evChecked[e.id]));
+  function toggleEvAll(){
+    const on=!evAllChecked.value;
+    events.value.forEach(e=>evChecked[e.id]=on);}
+  function clearEvChecked(){Object.keys(evChecked).forEach(k=>delete evChecked[k]);}
+  async function doBulk(action){
+    const ids=Object.entries(evChecked).filter(([,v])=>v).map(([k])=>Number(k));
+    if(!ids.length)return;
+    try{
+      const r=await api('/events/bulk',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ids:ids,action:action,note:''})});
+      toast('批量操作完成：成功 '+r.done+' 条'+(r.failed&&r.failed.length?('，失败 '+r.failed.length+' 条（'+r.failed.map(f=>'#'+f.id+':'+f.reason).join('；')+'）'):''),
+        r.failed&&r.failed.length?'warn':'ok',{stay:!!(r.failed&&r.failed.length)});
+      clearEvChecked(); loadEvents();
+      if(evSel.value)loadWorkflow(evSel.value.id);
+    }catch(e){toast(e.message,'err');}}
+
+  /* ---------- 二期：攻击链 ---------- */
+  const STAGE_COLORS={侦察:'#1F6FB8',利用:'#E8913A',驻留:'#7C5CBF',C2:'#C0392B',影响:'#8C2F39',观察:'#64748B'};
+  const STAGE_ORDER=['侦察','利用','驻留','C2','影响','观察'];
+  const chains=ref([]); const chainSel=ref(null);
+  const chChain=ref(null);
+  /* v1.4 契约 A：按源 IP 前缀分组折叠
+     key = 前三段+".x"（IPv6 取前 4 段+"::*"）；组头含 链数/事件总数/阶段并集/端口跳变数；
+     默认仅展开"含事件数 Top1 链"的组；展开全部开关 + IP 子串搜索过滤组与链 */
+  const chainQ=ref(''); const chainAll=ref(false); const chainOpen=reactive({});
+  function chainGroupKey(ip){
+    if(!ip)return '未知';
+    if(ip.includes(':')){
+      const head=ip.split('::')[0];
+      const seg=head.split(':').filter(Boolean).slice(0,4);
+      return seg.join(':')+'::*';
+    }
+    const s=String(ip).split('.');
+    return s.length>=4?s.slice(0,3).join('.')+'.x':ip;
+  }
+  const chainGroups=computed(()=>{
+    const q=chainQ.value.trim().toLowerCase();
+    const map=new Map();
+    chains.value.forEach(c=>{
+      const k=chainGroupKey(c.srcIp);
+      if(!map.has(k))map.set(k,{key:k,chains:[],events:0,stages:[],portjumps:0});
+      const g=map.get(k);
+      g.chains.push(c);
+      g.events+=c.event_count||0;
+      (c.stage_sequence||[]).forEach(s=>{if(!g.stages.includes(s))g.stages.push(s);});
+      if(c.port_jump)g.portjumps++;
+    });
+    let gs=[...map.values()];
+    gs.forEach(g=>g.stages.sort((a,b)=>STAGE_ORDER.indexOf(a)-STAGE_ORDER.indexOf(b)));
+    if(q){
+      gs=gs.map(g=>{
+        const keyHit=g.key.toLowerCase().includes(q);
+        return {...g,chains:keyHit?g.chains:g.chains.filter(c=>String(c.srcIp||'').toLowerCase().includes(q))};
+      }).filter(g=>g.key.toLowerCase().includes(q)||g.chains.length>0);
+    }
+    return gs.sort((a,b)=>b.events-a.events);
+  });
+  function chainExpanded(g){
+    /* 搜索过滤时自动展开匹配组（否则搜到组却看不到链） */
+    if(chainQ.value.trim())return true;
+    return chainAll.value||!!chainOpen[g.key];
+  }
+  function toggleChainGroup(g){
+    if(chainAll.value){chainAll.value=false;Object.keys(chainOpen).forEach(k=>delete chainOpen[k]);
+      chainGroups.value.forEach(x=>{if(x.key!==g.key)chainOpen[x.key]=true;});chainOpen[g.key]=false;return;}
+    chainOpen[g.key]=!chainOpen[g.key];
+  }
+  async function loadChains(){
+    if(!batchId.value)return;
+    try{
+      const d=await api('/chains/'+batchId.value+'?window_hours=24&min_events=2');
+      chains.value=d.chains||[];
+      chainSel.value=chains.value[0]||null;
+      /* 默认全部折叠，仅点击组头或搜索过滤时展开 */
+      Object.keys(chainOpen).forEach(k=>delete chainOpen[k]);
+      chainAll.value=false;
+      await nextTick(); renderChainChart();
+    }catch(e){toast(e.message,'err');}}
+  function selectChain(c){chainSel.value=c;renderChainChart();}
+  function renderChainChart(){
+    const c=chainSel.value; const el=chChain.value; if(!c||!el)return;
+    if(typeof echarts==='undefined')return;
+    if(!charts.chChain)charts.chChain=echarts.init(el);
+    const evs=c.events||[];
+    const pts=evs.map(e=>({value:[e.time,Math.max(0,STAGE_ORDER.indexOf(e.stage))],
+      stage:e.stage,ev:e,name:e.ruleName,itemStyle:{color:STAGE_COLORS[e.stage]||'#64748B'}}));
+    charts.chChain.clear();
+    charts.chChain.setOption({
+      tooltip:{formatter:p=>p.data.ev?('['+p.data.stage+'] '+p.data.name+'<br/>'+p.data.ev.time+'<br/>'+
+        p.data.ev.srcIp+' → '+p.data.ev.destIp+':'+p.data.ev.destPort+' · '+p.data.ev.priority):p.name},
+      grid:{left:80,right:30,top:30,bottom:80},
+      xAxis:{type:'category',data:evs.map(e=>e.time),axisLabel:{rotate:35,fontSize:11,color:'#646A73'},boundaryGap:false},
+      yAxis:{type:'category',data:STAGE_ORDER.map(s=>({value:s,textStyle:{color:STAGE_COLORS[s],fontWeight:600}})),inverse:true,
+        axisLabel:{fontSize:13}},
+      series:[{type:'line',data:pts,symbol:'circle',symbolSize:13,
+        lineStyle:{color:'#B6C2D4',width:2,type:'dashed'},
+        label:{show:true,fontSize:10,color:'#646A73',formatter:p=>p.data.name.slice(0,8),position:'top'},
+        markArea:c.port_jump?{silent:true,itemStyle:{color:'rgba(192,57,43,0.05)'},
+          label:{show:true,position:'insideTop',color:'#C0392B',fontSize:12},
+          data:[[{name:'⚠ 端口跳变（目的端口 '+(c.ports||[]).length+' 种）',xAxis:0},{xAxis:evs.length-1}]]}:undefined}]});
+  }
+
+  /* ---------- v1.5.1 运营中心子页签 ---------- */
+  const opsSub=ref('tpl');
+  const opsSubs=computed(()=>[
+    {id:'tpl',name:'模板管理',count:templates.value.length||null},
+    {id:'llm',name:'LLM 配置'},
+    {id:'prompt',name:'提示词与回归'},
+    {id:'iocs',name:'IOC 指标',count:iocs.value.length||null},
+    {id:'golden',name:'样本库',count:golden.value.length||null},
+    {id:'audit',name:'操作审计'},
+  ]);
+
+  /* ---------- 路由 ---------- */
+  /* ---------- v1.5 内网视角 ---------- */
+  const intr=ref(null); const intrOpen=reactive({});
+  const intrSub=ref('victims');
+  const intrSubs=computed(()=>intr.value?[
+    {id:'victims',name:'沦陷资产榜',count:intr.value.victims_total},
+    {id:'laterals',name:'横向移动链',count:intr.value.laterals_total},
+    {id:'unreg',name:'未登记 IP',count:intr.value.unreg_total},
+  ]:[{id:'victims',name:'沦陷资产榜'},{id:'laterals',name:'横向移动链'},{id:'unreg',name:'未登记 IP'}]);
+  async function loadInternal(){
+    if(!batchId.value){intr.value=null;return;}
+    try{
+      intr.value=await api('/internal/'+batchId.value);
+      Object.keys(intrOpen).forEach(k=>delete intrOpen[k]);
+    }catch(e){intr.value=null;toast('内网视角加载失败：'+e.message,'err');}
+  }
+  function intrToggle(key){intrOpen[key]=!intrOpen[key];}
+
+  function go(t){
+    tab.value=t; helpOpen.value=false;
+    if(t==='overview')loadStats();
+    if(t==='import'){loadBatches();loadAssets();loadTemplates();}
+    if(t==='events')loadEvents();
+    if(t==='triage')initTriage();
+    if(t==='alerts')alGo(1);
+    if(t==='chains')loadChains();
+    if(t==='internal')loadInternal();
+    if(t==='ops')loadOps();
+  }
+  onMounted(async()=>{
+    await loadBatches();
+    if(batchId.value)await loadStats();
+    window.addEventListener('keydown',e=>{
+      const tg=e.target.tagName;
+      if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT')return;
+      if(tab.value==='triage')triKey(e);
+    });
+    window.addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
+  });
+  return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,
+    st,statFlip,drillPriority,chPie,chRule,chHour,chSrc,chTrend,
+    stdFields,impFiles,impName,impBusy,preview,mapEdit,job,onFiles,doPreview,doImport,fileListText,
+    assets,assetJson,importAssets,
+    evFilter,events,evSel,loadEvents,openEvent,openEventById,prioClass,verdictText,verdictClass,prioColor,
+    evExpanded,toggleEvExpand,
+    judge,doUndo,undoAvail,
+    llmTag,aiEffect,loadAiEffect,
+    chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
+    triLlmTag,triPrefill,triLlmStage,triLlmExercise,
+    triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,
+    alCols,alColsOn,alFilter,alRows,alTotal,alPage,alPages,alSort,alSortMark,alGo,alSel,alPayloadHtml,resetAlFilter,saveCols,openAlert,
+    promptTemplate,golden,audit,regressBusy,regressOut,doRegress,
+    llmCfg,llmKey,llmTest,llmBusy,loadLlmCfg,saveLlmCfg,testLlm,
+    promptEd,promptBusy,regressRes,loadPrompt,savePrompt,runPromptRegress,
+    iocs,loadIocs,delBatch,delBatchSure,delBusy,delBatchAsk,delBatchDo,
+    triLlmRes,triPreBusy,triPrejudge,triAdopt,triWfNext,
+    openScreen,templates,impTemplateId,tplModal,tplForm,tplNew,tplEdit,tplSave,tplDelete,tplName,tplCols,tplVm,
+    tplFromPreview,useMatchedTemplate,renameVmKey,aiBusy,tplAiDraft,
+    intr,intrOpen,loadInternal,intrToggle,intrSub,intrSubs,assetToken,assetCols,assetRowsN,assetBusy,assetDraft,assetOnFile,assetAiDraft,assetApply,
+    aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
+    WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
+    evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
+    STAGE_COLORS,chains,chainSel,selectChain,chChain,
+    toasts};
+}
+}).mount('#app');
+</script>
+</body>
+</html>

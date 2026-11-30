@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>告警研判平台 · 安全运营大屏</title>
+<script src="./vendor/vue.global.prod.js"></script>
+<script src="./vendor/echarts.min.js"></script>
+<!-- vendor 离线兜底：本地文件缺失时回退 CDN
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script> -->
+<style>
+:root{
+  --bg:#0B1220; --bg2:#0F1830; --panel:#111C33; --panel2:#15223D;
+  --line:#1E2C4A; --ink:#D6E2F5; --sub:#7E93B8; --dim:#55688C;
+  --p0:#E5484D; --p1:#E8913A; --p2:#2AB3A6; --blue:#4C8DFF; --gray:#64748B;
+  --warn:#F5C542;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#060B16}
+body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
+[v-cloak]{display:none}
+#stage{width:1920px;height:1080px;position:absolute;left:0;top:0;transform-origin:0 0;
+  background:radial-gradient(1200px 700px at 50% -10%, #14224A 0%, var(--bg) 55%, #070D1A 100%);
+  display:grid;grid-template-rows:72px 1fr 240px;gap:14px;padding:14px 20px}
+/* ---- 顶栏 ---- */
+.hd{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 8px 10px}
+.hd .ttl{display:flex;align-items:center;gap:18px}
+.hd h1{font-size:34px;font-weight:700;letter-spacing:6px;
+  background:linear-gradient(90deg,#8FC1FF,#4C8DFF 40%,#2AB3A6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hd .badge{font-size:20px;color:var(--sub);border:1px solid var(--line);border-radius:6px;padding:2px 14px}
+.hd .clock{text-align:right}
+.hd .clock .t{font-size:38px;font-weight:700;font-family:Consolas,monospace;color:#BFD8FF}
+.hd .clock .d{font-size:18px;color:var(--sub)}
+/* ---- 断线黄条 ---- */
+.offline{position:fixed;top:86px;left:50%;transform:translateX(-50%);z-index:50;
+  background:rgba(245,197,66,.14);border:1px solid var(--warn);color:var(--warn);
+  font-size:22px;padding:8px 30px;border-radius:8px;display:flex;gap:14px;align-items:center}
+.offline i{width:12px;height:12px;border-radius:50%;background:var(--warn);animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.25}}
+/* ---- 主区 ---- */
+.main{display:grid;grid-template-columns:430px 1fr 430px;gap:14px;min-height:0}
+.col{display:flex;flex-direction:column;gap:14px;min-height:0}
+.panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+  border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;min-height:0;position:relative;overflow:hidden}
+.panel h4{font-size:21px;font-weight:600;color:#BFD8FF;padding-left:12px;position:relative;margin-bottom:4px;flex:none}
+.panel h4::before{content:'';position:absolute;left:0;top:5px;width:5px;height:18px;background:var(--blue);border-radius:2px}
+.panel h4::after{content:'';position:absolute;left:0;bottom:2px;width:5px;height:18px;background:var(--p2);border-radius:2px}
+.panel h4 small{font-size:16px;color:var(--dim);font-weight:400;margin-left:10px}
+.chart{flex:1;min-height:0}
+/* ---- 翻牌大数字 ---- */
+.bignums{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;flex:none}
+.bn{background:linear-gradient(180deg,#16244A,#101A32);border:1px solid var(--line);border-radius:10px;
+  padding:12px 6px 10px;text-align:center;position:relative;overflow:hidden}
+.bn::before{content:'';position:absolute;left:0;top:0;right:0;height:3px;background:var(--c)}
+.bn .lb{font-size:19px;color:var(--sub)}
+.bn .nm{font-size:44px;font-weight:800;font-family:Consolas,monospace;color:var(--c);line-height:1.15}
+.bn.flip .nm{animation:sflip .5s}
+@keyframes sflip{0%{transform:rotateX(90deg);opacity:0}100%{transform:rotateX(0);opacity:1}}
+/* ---- P0 播报 ---- */
+.scrollwrap{flex:none;height:118px;overflow:hidden;position:relative;border-top:1px dashed var(--line)}
+.scrollwrap::before,.scrollwrap::after{content:'';position:absolute;left:0;right:0;height:26px;z-index:2;pointer-events:none}
+.scrollwrap::before{top:0;background:linear-gradient(180deg,var(--panel),transparent)}
+.scrollwrap::after{bottom:0;background:linear-gradient(0deg,var(--panel),transparent)}
+.scrolllist{position:absolute;left:0;right:0;animation:vscroll 30s linear infinite}
+.scrollwrap:hover .scrolllist{animation-play-state:paused}
+@keyframes vscroll{0%{transform:translateY(0)}100%{transform:translateY(-50%)}}
+.p0item{display:flex;gap:14px;align-items:center;font-size:19px;padding:6px 4px;border-bottom:1px solid rgba(30,44,74,.5)}
+.p0item .tm{color:var(--dim);font-family:Consolas,monospace;font-size:17px;flex:none}
+.p0item .rn{color:var(--p0);font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p0item .ip{color:var(--sub);font-family:Consolas,monospace;font-size:17px;flex:none}
+.p0item .tag{flex:none;background:var(--p0);color:#fff;border-radius:4px;font-size:15px;padding:0 8px}
+/* ---- 底部趋势 ---- */
+.bottom{min-height:0}
+/* ---- 通用小标签 ---- */
+/* ---- v1.4：AI 研判紧凑面板 ---- */
+.airow{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;flex:1;min-height:0;align-items:center}
+.airow .ai{text-align:center;border-right:1px dashed var(--line);padding:0 4px}
+.airow .ai:last-child{border-right:none}
+.airow .lb{font-size:14px;color:var(--sub);white-space:nowrap}
+.airow .nm{font-size:30px;font-weight:800;font-family:Consolas,monospace;line-height:1.15}
+.tag{display:inline-block;padding:1px 10px;border-radius:10px;font-size:16px;font-weight:600;color:#fff}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+<div id="stage" :style="stageStyle">
+  <!-- 顶栏 -->
+  <div class="hd">
+    <div class="ttl">
+      <h1>安全告警研判运营大屏</h1>
+      <span class="badge" v-if="batch.name">批次 #{{batch.id}} · {{batch.name}}</span>
+      <span class="badge" style="color:var(--warn);border-color:var(--warn)" v-if="rotateSec">轮播 {{rotateSec}}s · 视图 {{rotIdx+1}}/{{rotViews.length}}</span>
+    </div>
+    <div class="clock">
+      <div class="t">{{clock}}</div>
+      <div class="d">{{dateStr}} {{weekStr}}</div>
+    </div>
+  </div>
+  <!-- 断线黄条 -->
+  <div class="offline" v-if="offline"><i></i>数据连接中断 · 数据更新于 {{lastOk}}</div>
+
+  <!-- 主区 -->
+  <div class="main">
+    <!-- 左列 -->
+    <div class="col">
+      <div class="panel" style="flex:none;height:210px">
+        <h4>降噪漏斗<small>原始 → 聚合 → 保留 → P0/P1</small></h4>
+        <div class="chart" ref="chFunnel"></div>
+      </div>
+      <div class="bignums">
+        <div class="bn" style="--c:var(--blue)" :class="{flip:flips.raw}"><div class="lb">原始告警</div><div class="nm">{{fmtBig(summary.n_raw)}}</div></div>
+        <div class="bn" style="--c:var(--p2)" :class="{flip:flips.ev}"><div class="lb">聚合事件</div><div class="nm">{{fmtBig(summary.n_events)}}</div></div>
+        <div class="bn" style="--c:var(--p0)" :class="{flip:flips.p0}"><div class="lb">P0 高危</div><div class="nm">{{fmtBig(summary.p0)}}</div></div>
+      </div>
+      <div class="panel" style="flex:1">
+        <h4>降噪概览<small>保留率 / 去重</small></h4>
+        <div class="chart" ref="chKeep"></div>
+      </div>
+    </div>
+    <!-- 中列 -->
+    <div class="col">
+      <div class="panel" style="flex:1">
+        <h4>{{midTitle}}</h4>
+        <div class="chart" ref="chStack"></div>
+      </div>
+      <div class="panel" style="flex:none;height:190px">
+        <h4>P0 高危实时播报<small>最新 {{p0Scroll.length}} 条 · 悬停暂停</small></h4>
+        <div class="scrollwrap">
+          <div class="scrolllist" v-if="p0Scroll.length">
+            <div class="p0item" v-for="(p,i) in p0ScrollDbl" :key="i">
+              <span class="tag">P0</span><span class="tm">{{p.time}}</span>
+              <span class="rn">{{p.ruleName}}</span>
+              <span class="ip">{{p.srcIp}} → {{p.destIp}} ×{{p.hitCount}}</span>
+            </div>
+          </div>
+          <div v-else style="padding:30px;text-align:center;color:var(--dim)">当前批次暂无 P0 事件</div>
+        </div>
+      </div>
+    </div>
+    <!-- 右列 -->
+    <div class="col">
+      <div class="panel" style="flex:none;height:140px">
+        <h4>攻击源 Top5</h4>
+        <div class="chart" ref="chSrc"></div>
+      </div>
+      <div class="panel" style="flex:none;height:140px">
+        <h4>目标资产 Top5</h4>
+        <div class="chart" ref="chDst"></div>
+      </div>
+      <div class="panel" style="flex:none;height:120px">
+        <h4>攻击时段热力（24h）</h4>
+        <div class="chart" ref="chHeat"></div>
+      </div>
+      <div class="panel" style="flex:none;height:104px">
+        <h4>AI 研判<small>LLM 预审效果 · 队列降噪口径</small></h4>
+        <div class="airow" v-if="aiEff">
+          <div class="ai"><div class="nm" style="color:var(--blue)">{{fmtNum(aiEff.ai_judged)}}</div><div class="lb">AI 已研判</div></div>
+          <div class="ai"><div class="nm" style="color:var(--p2)">{{fmtNum(aiEff.auto_fp)}}</div><div class="lb">自动移除误报</div></div>
+          <div class="ai"><div class="nm" style="color:var(--p0)">{{fmtNum(aiEff.ai_threat_pending)}}</div><div class="lb">确证待复核</div></div>
+          <div class="ai"><div class="nm" style="color:var(--warn)">{{fmtNum(aiEff.human_pending)}}</div><div class="lb">待人工</div></div>
+          <div class="ai"><div class="nm" style="color:var(--p2)">{{aiEff.queue_removed_pct!=null?aiEff.queue_removed_pct:0}}%</div><div class="lb">队列降噪</div></div>
+        </div>
+        <div v-else style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:16px">AI 研判数据加载中…</div>
+      </div>
+      <div class="panel" style="flex:none;height:104px">
+        <h4>内网态势<small>内对内 · 横向 · 数据缺口</small></h4>
+        <div class="airow" v-if="intr">
+          <div class="ai"><div class="nm" style="color:var(--p0)">{{fmtNum(intr.p0_in_in)}}</div><div class="lb">内对内 P0</div></div>
+          <div class="ai"><div class="nm" style="color:var(--warn)">{{fmtNum(intr.lateral_chains)}}</div><div class="lb">横向源</div></div>
+          <div class="ai"><div class="nm" style="color:var(--p2)">{{fmtNum(intr.n_in_in)}}</div><div class="lb">内对内告警</div></div>
+          <div class="ai"><div class="nm" style="color:var(--blue)">{{fmtNum(intr.n_out_in)}}</div><div class="lb">外→内</div></div>
+          <div class="ai"><div class="nm" style="color:var(--gray)">{{fmtNum(intr.unreg_n)}}</div><div class="lb">未登记IP</div></div>
+        </div>
+        <div v-else style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:16px">加载中…</div>
+      </div>
+      <div class="panel" style="flex:1;min-height:150px">
+        <h4>工单处置率<small>待研判 {{workflow['待研判']||0}} · 已确认 {{workflow['已确认']||0}} · 已处置 {{workflow['已处置']||0}} · 已闭环 {{workflow['已闭环']||0}}</small></h4>
+        <div class="chart" ref="chGauge"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部趋势 -->
+  <div class="panel bottom">
+    <h4>批次趋势<small>原始 / 事件 / P0 / P1</small></h4>
+    <div class="chart" ref="chTrend"></div>
+  </div>
+</div>
+</div>
+
+<script>
+const {createApp,ref,reactive,computed,onMounted,onUnmounted}=Vue;
+const C={p0:'#E5484D',p1:'#E8913A',p2:'#2AB3A6',blue:'#4C8DFF',gray:'#64748B',warn:'#F5C542'};
+createApp({
+setup(){
+  /* ---- URL 参数 ---- */
+  const q=new URLSearchParams(location.search);
+  /* ---- 尺寸自适应 1920×1080 基准 ----
+     根因修复：#stage 的 transform-origin 是 0 0，此前用 translate(-50%,-50%) 居中，
+     缩放≠1 时舞台整体向右下偏移 → 右下角留白。现改为左上角锚定 + 像素偏移居中。
+     默认 fill：X/Y 独立缩放铺满屏幕，无任何留白；
+     URL 加 ?fit=contain 切回等比缩放（居中留黑边，画面不变形）。 */
+  const fitMode=q.get('fit')||'fill';
+  const sx=ref(1),sy=ref(1);
+  const stageStyle=computed(()=>({
+    left:'0',top:'0',
+    transform:`translate(${ox.value}px, ${oy.value}px) scale(${sx.value}, ${sy.value})`}));
+  function fit(){
+    if(fitMode==='contain'){
+      sx.value=sy.value=Math.min(innerWidth/1920,innerHeight/1080);
+      ox.value=Math.max(0,(innerWidth-1920*sx.value)/2);
+      oy.value=Math.max(0,(innerHeight-1080*sy.value)/2);
+    }else{
+      sx.value=innerWidth/1920; sy.value=innerHeight/1080; ox.value=0; oy.value=0;
+    }
+  }
+  const ox=ref(0),oy=ref(0);
+  const rotateSec=ref(Number(q.get('rotate')||q.get('轮播'))||0);
+  const explicitBatch=q.get('batch');
+
+  /* ---- 时钟 ---- */
+  const clock=ref(''),dateStr=ref(''),weekStr=ref('');
+  const WK='日一二三四五六';
+  function tick(){const d=new Date();
+    clock.value=[d.getHours(),d.getMinutes(),d.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':');
+    dateStr.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    weekStr.value='星期'+WK[d.getDay()];}
+
+  /* ---- 数据 ---- */
+  const batch=ref({}); const summary=ref({}); const workflow=ref({});
+  const aiEff=ref(null); /* v1.4：/api/screen 的 ai_effect 字段（同 /api/llm/effect 口径） */
+  const intr=ref(null); /* v1.5：内网态势摘要（/api/screen 的 internal 字段） */
+  const p0Scroll=ref([]); const offline=ref(false); const lastOk=ref('--:--');
+  const flips=reactive({raw:false,ev:false,p0:false});
+  const fmtNum=n=>(n==null?0:n).toLocaleString('en-US');
+  const fmtBig=n=>{n=n||0;return n>=10000?((n/10000).toFixed(1).replace(/\.0$/,'')+'万'):n.toLocaleString('en-US');};
+  const fmtC=n=>n>=10000?((n/10000).toFixed(1)+'万'):String(n);
+  let charts={};
+  function mk(name,opt){const el=refs[name];if(!el)return;
+    if(!charts[name])charts[name]=echarts.init(el,null,{renderer:'canvas'});
+    charts[name].clear();charts[name].setOption(opt);}
+
+  /* ---- 面板轮播 ---- */
+  const rotViews=['分类×分级矩阵','攻击时段热力','批次趋势'];
+  const rotIdx=ref(0);
+  const midTitle=computed(()=>rotateSec.value?`${rotViews[rotIdx.value]}（轮播视图）`:'分类 × 分级堆叠矩阵');
+  let rotTimer=null;
+  function startRotate(){
+    if(!rotateSec.value)return;
+    clearInterval(rotTimer);
+    rotTimer=setInterval(()=>{rotIdx.value=(rotIdx.value+1)%rotViews.length;renderStack();},rotateSec.value*1000);
+  }
+
+  /* ---- 渲染 ---- */
+  const refs={};
+  function grabReal(){
+    const map={chFunnel:0,chKeep:1,chStack:2,chSrc:3,chDst:4,chHeat:5,chGauge:6,chTrend:7};
+    const els=document.querySelectorAll('.chart');
+    for(const[k,i]of Object.entries(map))refs[k]=els[i];
+  }
+  function renderStack(d){
+    const cls=(d.by_class_severity||[]).slice(0,12);
+    if(rotIdx.value===1){ // 热力轮播视图
+      mk('chStack',{tooltip:{},grid:{left:60,right:30,top:30,bottom:40},
+        xAxis:{type:'category',data:[...Array(24).keys()].map(String),axisLabel:{color:'#7E93B8',fontSize:15}},
+        yAxis:{type:'category',data:['事件数'],axisLabel:{color:'#7E93B8',fontSize:16}},
+        visualMap:{show:false,min:0,max:Math.max(...(d.by_hour||[{n:1}]).map(x=>x.n),1),inRange:{color:['#15224A','#2AB3A6','#E8913A','#E5484D']}},
+        series:[{type:'heatmap',data:(d.by_hour||[]).map(x=>[x.h,0,x.n]),label:{show:true,color:'#D6E2F5',fontSize:14,formatter:p=>p.value[2]||''},itemStyle:{borderColor:'#0B1220',borderWidth:2,borderRadius:3}}]});
+      return;
+    }
+    if(rotIdx.value===2){ // 趋势轮播视图
+      renderTrend(d,true); return;
+    }
+    const cats=cls.map(x=>x.ruleId);
+    mk2stack('chStack',{
+      tooltip:{trigger:'axis',axisPointer:{type:'shadow'}},
+      legend:{textStyle:{color:'#BFD8FF',fontSize:17},top:2},
+      grid:{left:90,right:24,top:44,bottom:30},
+      xAxis:{type:'category',data:cats,axisLabel:{color:'#7E93B8',fontSize:14,interval:0,rotate:cats.length>8?38:0}},
+      yAxis:{type:'value',name:'事件数',nameTextStyle:{color:'#7E93B8'},axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{lineStyle:{color:'#1E2C4A'}}},
+      series:[
+        {name:'P0',type:'bar',stack:'s',barMaxWidth:34,itemStyle:{color:C.p0},data:cls.map(x=>x['1']||0)},
+        {name:'P1',type:'bar',stack:'s',barMaxWidth:34,itemStyle:{color:C.p1},data:cls.map(x=>x['2']||0)},
+        {name:'P2',type:'bar',stack:'s',barMaxWidth:34,itemStyle:{color:C.p2},data:cls.map(x=>x['3']||0)}]});
+  }
+  function mk2stack(name,opt){mk(name,opt);}
+  function renderTrend(d,intoStack){
+    const tr=d.trend||[];
+    const opt={tooltip:{trigger:'axis'},legend:{textStyle:{color:'#BFD8FF',fontSize:16},top:2},
+      grid:{left:70,right:24,top:40,bottom:28},
+      xAxis:{type:'category',boundaryGap:false,data:tr.map(t=>t.date),axisLabel:{color:'#7E93B8',fontSize:15}},
+      yAxis:{type:'value',axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{lineStyle:{color:'#1E2C4A'}}},
+      series:[
+        {name:'原始',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.n_raw),itemStyle:{color:C.blue},lineStyle:{width:3},areaStyle:{opacity:.12}},
+        {name:'事件',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.n_events),itemStyle:{color:C.p2},lineStyle:{width:3}},
+        {name:'P0',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.p0),itemStyle:{color:C.p0},lineStyle:{width:3}},
+        {name:'P1',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.p1),itemStyle:{color:C.p1},lineStyle:{width:3}}]};
+    mk(intoStack?'chStack':'chTrend',opt);
+  }
+  function renderAll(d){
+    summary.value=d.summary||{}; batch.value=d.batch||{};
+    workflow.value=d.workflow_stats||{}; p0Scroll.value=(d.p0_scroll||[]).slice(0,20);
+    aiEff.value=d.ai_effect||null;
+    intr.value=d.internal||null;
+    ['raw','ev','p0'].forEach((k,i)=>{
+      const v=[d.summary&&d.summary.n_raw,d.summary&&d.summary.n_events,d.summary&&d.summary.p0][i];
+      if(v!=null){flips[k]=false;requestAnimationFrame(()=>flips[k]=true);setTimeout(()=>flips[k]=false,600);}
+    });
+    // 漏斗
+    const fu=d.funnel||[];
+    mk('chFunnel',{tooltip:{},series:[{type:'funnel',left:14,right:14,top:22,bottom:4,minSize:'20%',sort:'descending',gap:3,
+      label:{color:'#D6E2F5',fontSize:15,formatter:p=>p.name+' '+fmtC(p.value)},
+      data:fu.map(x=>({name:x.stage,value:x.v}))}]});
+    // 保留率环
+    const kr=(d.summary&&d.summary.keep_rate)||0;
+    mk('chKeep',{series:[{type:'gauge',startAngle:210,endAngle:-30,min:0,max:100,center:['50%','56%'],radius:'92%',
+      progress:{show:true,width:16,itemStyle:{color:C.p2}},axisLine:{lineStyle:{width:16,color:[[1,'#1E2C4A']]}},
+      pointer:{show:false},axisTick:{show:false},splitLine:{show:false},
+      axisLabel:{color:'#7E93B8',fontSize:14,distance:20},
+      detail:{fontSize:34,color:'#D6E2F5',fontFamily:'Consolas',offsetCenter:[0,'8%'],formatter:v=>v.toFixed(1)+'%'},
+      title:{show:true,offsetCenter:[0,'52%'],color:'#7E93B8',fontSize:16},
+      data:[{value:Math.min(kr,100),name:'事件保留率'}]}]});
+    renderStack(d);
+    // Top 攻击源/目标
+    const barOpt=(list,color,unit)=>({tooltip:{},grid:{left:118,right:44,top:8,bottom:8},
+      xAxis:{type:'value',show:false},yAxis:{type:'category',inverse:true,
+        data:list.map(x=>x.ip),axisLabel:{color:'#BFD8FF',fontSize:16},axisLine:{show:false},axisTick:{show:false}},
+      series:[{type:'bar',barMaxWidth:14,data:list.map(x=>x.n),itemStyle:{color:color,borderRadius:[0,7,7,0]},
+        label:{show:true,position:'right',color:'#7E93B8',fontSize:15,formatter:p=>p.value+unit}}]});
+    mk('chSrc',barOpt((d.top_src||[]).slice(0,5),C.p0,''));
+    mk('chDst',barOpt((d.top_dst||[]).slice(0,5),C.blue,''));
+    // 热力
+    const byH=d.by_hour||[]; const hm=new Map(byH.map(x=>[Number(x.h),x.n]));
+    mk('chHeat',{tooltip:{},grid:{left:46,right:20,top:14,bottom:30},
+      xAxis:{type:'category',data:[...Array(24).keys()].map(String),axisLabel:{color:'#7E93B8',fontSize:13,interval:1},axisLine:{show:false},axisTick:{show:false}},
+      yAxis:{type:'category',data:[''],axisLabel:{show:false}},
+      visualMap:{show:false,min:0,max:Math.max(...byH.map(x=>x.n),1),inRange:{color:['#15224A','#2AB3A6','#E8913A','#E5484D']}},
+      series:[{type:'heatmap',data:[...Array(24).keys()].map(h=>[h,0,hm.get(h)||0]),
+        itemStyle:{borderColor:'#0B1220',borderWidth:2,borderRadius:3},
+        label:{show:false}}]});
+    // 工单处置率仪表
+    const done=(workflow.value['已处置']||0)+(workflow.value['已闭环']||0);
+    const tot=Object.entries(workflow.value).filter(([k])=>k!=='处置率').reduce((s,[,v])=>s+v,0);
+    const rate=tot?Math.round(done/tot*1000)/10:0;
+    mk('chGauge',{series:[
+      {type:'pie',radius:['55%','68%'],center:['50%','52%'],label:{show:false},silent:true,
+        data:['待研判','研判中','已确认','已处置','已闭环'].map((k,i)=>({name:k,value:workflow.value[k]||0,
+          itemStyle:{color:[C.blue,C.warn,C.p1,C.p2,C.gray][i]}})).filter(x=>x.value),
+        itemStyle:{borderColor:'#0B1220',borderWidth:2}},
+      {type:'gauge',startAngle:210,endAngle:-30,min:0,max:100,center:['50%','52%'],radius:'62%',silent:true,
+        progress:{show:false},axisLine:{show:false},pointer:{show:false},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},
+        detail:{fontSize:34,color:C.p2,fontFamily:'Consolas',offsetCenter:[0,'-30%'],formatter:()=>rate+'%'},
+        title:{offsetCenter:[0,'62%'],color:'#7E93B8',fontSize:15},
+        data:[{value:rate,name:'处置率'}]}]});
+    renderTrend(d,false);
+  }
+
+  /* ---- 轮询 ---- */
+  let pollTimer=null;
+  async function load(){
+    try{
+      const url='/api/screen/'+(explicitBatch||'');
+      const r=await fetch(url.replace(/\/$/,''));
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const d=await r.json();
+      offline.value=false; lastOk.value=clock.value.slice(0,5)||new Date().toTimeString().slice(0,5);
+      lastOk.value=new Date().toTimeString().slice(0,5);
+      renderAll(d);
+    }catch(e){
+      if(!offline.value&&lastOk.value==='--:--')lastOk.value=new Date().toTimeString().slice(0,5);
+      offline.value=true;
+    }
+  }
+  let clockTimer=null;
+  onMounted(()=>{
+    fit(); addEventListener('resize',fit);
+    tick(); clockTimer=setInterval(tick,1000);
+    setTimeout(()=>{grabReal();load();startRotate();
+      pollTimer=setInterval(load,30000);
+      addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
+    },60);
+  });
+  onUnmounted(()=>{clearInterval(clockTimer);clearInterval(pollTimer);clearInterval(rotTimer);});
+  return {stageStyle,clock,dateStr,weekStr,batch,summary,workflow,aiEff,intr,p0Scroll,p0ScrollDbl:computed(()=>{const a=p0Scroll.value;return a.length?[...a,...a]:a;}),
+    offline,lastOk,flips,fmtNum,fmtBig,fmtC,rotateSec,rotIdx,rotViews,midTitle,
+    chFunnel:null};
+}
+}).mount('#app');
+</script>
+</body>
+</html>

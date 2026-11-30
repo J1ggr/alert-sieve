@@ -1,0 +1,267 @@
+# -*- coding: utf-8 -*-
+"""LLM Provider 抽象（三期 M7）。
+
+OpenAI 兼容 /v1/chat/completions 统一协议（云端 API 优先，Ollama 同协议）。
+- 超时（默认 60s）+ 指数退避重试 2 次 + 信号量并发限流
+- 断路器：连续 5 次失败 open，期间抛 LLMBroken（降级纯规则模式）；60s 冷却后半开探测
+- 缓存：sha256(事件指纹+prompt_version+model) → configs 表 llm_cache:<hash>
+- api_key 本机绑定 Fernet 加密（密钥文件 data/.llmkey），兼容明文旧值
+"""
+import hashlib
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from cryptography.fernet import Fernet, InvalidToken
+
+from . import db
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KEY_FILE = os.path.join(ROOT, "data", ".llmkey")
+
+DEFAULT_CFG = {"enabled": False, "provider": "openai_compat",
+               "base_url": "http://127.0.0.1:11434/v1", "api_key": "",
+               "model": "qwen2.5:7b", "timeout": 60, "max_concurrency": 4,
+               "sensitive_only_local": False}
+
+
+class LLMBroken(Exception):
+    """断路器打开：降级纯规则模式"""
+
+
+class LLMError(Exception):
+    """调用失败（已重试耗尽）"""
+
+
+# ---------- api_key 加密 ----------
+
+def _fernet():
+    if not os.path.exists(KEY_FILE):
+        os.makedirs(os.path.dirname(KEY_FILE), exist_ok=True)
+        with open(KEY_FILE, "wb") as f:
+            f.write(Fernet.generate_key())
+    with open(KEY_FILE, "rb") as f:
+        return Fernet(f.read().strip())
+
+
+def encrypt_key(plain: str) -> str:
+    return _fernet().encrypt(plain.encode("utf-8")).decode("ascii")
+
+
+def decrypt_key(stored: str) -> str:
+    if not stored:
+        return ""
+    try:
+        return _fernet().decrypt(stored.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return stored  # 兼容明文旧值
+
+
+# ---------- 配置读写 ----------
+
+def get_cfg() -> dict:
+    cfg = dict(DEFAULT_CFG)
+    saved = db.get_config("llm_config") or {}
+    if isinstance(saved, dict):
+        cfg.update({k: v for k, v in saved.items() if k != "note"})
+    return cfg
+
+
+def save_cfg(patch: dict):
+    cfg = get_cfg()
+    for k in ("enabled", "base_url", "model", "timeout", "max_concurrency",
+              "sensitive_only_local", "provider", "proxy"):
+        if k in patch and patch[k] is not None:
+            cfg[k] = patch[k]
+    if patch.get("api_key"):  # key 传入才更新；传 "" 保持不变
+        cfg["api_key"] = encrypt_key(str(patch["api_key"]))
+    cfg["provider"] = "openai_compat"  # 契约固定
+    db.set_config("llm_config", cfg)
+    breaker_reset()  # 配置变更视为人工干预，复位断路器
+    return cfg
+
+
+def is_local_url(base_url: str) -> bool:
+    try:
+        host = urllib.parse.urlparse(base_url).hostname or ""
+    except ValueError:
+        return False
+    return host in ("127.0.0.1", "localhost", "::1") or host.startswith("10.") \
+        or host.startswith("192.168.") or host.startswith("172.16.") \
+        or host.startswith("172.17.") or host.startswith("172.18.") \
+        or host.startswith("172.19.") or host.startswith("172.2") or host.startswith("172.30.")
+
+
+def _check_sensitive(cfg):
+    if cfg.get("sensitive_only_local") and not is_local_url(str(cfg.get("base_url", ""))):
+        raise LLMError("敏感开关已开启：仅允许内网/本机 Provider（base_url=%s）"
+                       % cfg.get("base_url"))
+
+
+# ---------- 断路器 ----------
+
+_brk = {"fails": 0, "open": False, "opened_at": 0.0}
+_brk_lock = threading.Lock()
+BREAK_THRESHOLD = 5
+BREAK_COOLDOWN_S = 60.0
+
+
+def breaker_open() -> bool:
+    with _brk_lock:
+        return _brk["open"]
+
+
+def breaker_reset():
+    with _brk_lock:
+        _brk.update({"fails": 0, "open": False, "opened_at": 0.0})
+
+
+def _breaker_before_call():
+    with _brk_lock:
+        if _brk["open"]:
+            if time.time() - _brk["opened_at"] >= BREAK_COOLDOWN_S:
+                _brk["open"] = False  # 半开：放行一次探测
+                _brk["fails"] = BREAK_THRESHOLD - 1
+            else:
+                raise LLMBroken("降级纯规则模式")
+
+
+def _breaker_on_success():
+    with _brk_lock:
+        _brk.update({"fails": 0, "open": False, "opened_at": 0.0})
+
+
+def _breaker_on_fail():
+    with _brk_lock:
+        _brk["fails"] += 1
+        if _brk["fails"] >= BREAK_THRESHOLD:
+            _brk["open"] = True
+            _brk["opened_at"] = time.time()
+
+
+# ---------- 并发限流 ----------
+
+_sem_lock = threading.Lock()
+_sem_cache = {}
+
+
+def _semaphore(n):
+    with _sem_lock:
+        if _sem_cache.get("n") != n:
+            _sem_cache.update({"n": n, "sem": threading.Semaphore(max(int(n), 1))})
+        return _sem_cache["sem"]
+
+
+# ---------- HTTP（OpenAI 兼容） ----------
+
+def _post_chat(cfg, messages, max_tokens, timeout):
+    url = str(cfg.get("base_url", "")).rstrip("/") + "/chat/completions"
+    body = json.dumps({"model": cfg.get("model", ""),
+                       "messages": messages, "max_tokens": max_tokens,
+                       "temperature": 0, "stream": False}).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    key = decrypt_key(str(cfg.get("api_key", "")))
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    # 代理策略：默认全部直连（国内 API 如 DeepSeek 走系统代理会被海外节点/沙箱
+    # 透明代理劫持）。cfg.proxy 填自定义代理（如 http://127.0.0.1:7897）用于
+    # 海外 Provider；留空 = 直连。
+    proxy = str(cfg.get("proxy", "") or "").strip()
+    if proxy:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler(
+            {"http": proxy, "https": proxy}))
+    else:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        resp = opener.open(req, timeout=timeout)
+    except urllib.error.HTTPError as ex:
+        # OpenAI 兼容错误体透出（如 model not found / invalid api key）
+        detail = ""
+        try:
+            detail = ex.read().decode("utf-8", errors="replace")[:300]
+            j = json.loads(detail)
+            detail = j.get("error", {}).get("message") or detail
+        except Exception:  # noqa: BLE001
+            pass
+        raise LLMError("HTTP %s：%s" % (ex.code, detail or ex.reason)) from None
+    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    try:
+        content = data["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError) as ex:
+        raise LLMError("响应缺少 choices[0].message.content: %s" % ex)
+    if not str(content).strip():
+        # Provider 偶发空响应（并发下 DeepSeek 实测存在）→ 抛错走 chat 的重试循环，
+        # 否则空串会被当合法结果缓存成关口失败
+        raise LLMError("Provider 返回空响应（偶发），自动重试")
+    return content
+
+
+def chat(messages, max_tokens=600, temperature=0):
+    """同步调用：断路器 → 信号量 → 重试（指数退避 2 次）→ content"""
+    cfg = get_cfg()
+    if not cfg.get("enabled"):
+        raise LLMError("LLM 未启用。下一步：运营中心保存 llm_config 并开启 enabled")
+    _check_sensitive(cfg)
+    _breaker_before_call()
+    sem = _semaphore(cfg.get("max_concurrency", 4))
+    timeout = float(cfg.get("timeout", 60))
+    last_err = None
+    for attempt in range(3):  # 首次 + 重试 2 次
+        try:
+            with sem:
+                content = _post_chat(cfg, messages, max_tokens, timeout)
+            _breaker_on_success()
+            return content
+        except LLMBroken:
+            raise
+        except Exception as ex:  # noqa: BLE001 网络/协议错误统一重试
+            last_err = ex
+            _breaker_on_fail()
+            if attempt < 2:
+                time.sleep(0.5 * (2 ** attempt))
+    raise LLMError("LLM 调用失败（重试耗尽）：%s" % str(last_err)[:300])
+
+
+def test():
+    """连接测试：发 1 条 max_tokens=8 消息"""
+    t0 = time.time()
+    cfg = get_cfg()
+    try:
+        if not cfg.get("enabled"):
+            raise LLMError("LLM 未启用")
+        _check_sensitive(cfg)
+        _breaker_before_call()
+        content = _post_chat(cfg, [{"role": "user", "content": "ping，只回 pong"}], 8,
+                             min(float(cfg.get("timeout", 60)), 30))
+        _breaker_on_success()
+        return {"ok": True, "latency_ms": int((time.time() - t0) * 1000),
+                "model": cfg.get("model", ""), "reply": str(content)[:40]}
+    except Exception as ex:  # noqa: BLE001
+        return {"ok": False, "latency_ms": int((time.time() - t0) * 1000),
+                "model": cfg.get("model", ""), "error": str(ex)[:300]}
+
+
+# ---------- 判定缓存 ----------
+
+def cache_key(fingerprint: str, prompt_version: str, model: str) -> str:
+    raw = "|".join([fingerprint, prompt_version, model])
+    return "llm_cache:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def cache_get(key: str):
+    row = db.query_one("SELECT value FROM configs WHERE key=?", (key,))
+    if not row:
+        return None
+    try:
+        return json.loads(row["value"])
+    except (TypeError, ValueError):
+        return None
+
+
+def cache_set(key: str, result: dict):
+    db.set_config(key, result)

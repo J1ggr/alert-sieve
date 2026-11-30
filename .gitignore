@@ -1,0 +1,22 @@
+# ---- 运行时数据（含真实告警/API Key/审计，绝不入库）----
+data/
+work/
+backups/
+
+# ---- Python ----
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# ---- 日志与临时 ----
+*.log
+*.log.err
+*.tmp
+.DS_Store
+Thumbs.db
+
+# ---- 本机编辑器 ----
+.idea/
+.vscode/
