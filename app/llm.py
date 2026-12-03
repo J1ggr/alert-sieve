@@ -74,7 +74,7 @@ def get_cfg() -> dict:
 def save_cfg(patch: dict):
     cfg = get_cfg()
     for k in ("enabled", "base_url", "model", "timeout", "max_concurrency",
-              "sensitive_only_local", "provider", "proxy"):
+              "sensitive_only_local", "provider", "proxy", "thinking"):
         if k in patch and patch[k] is not None:
             cfg[k] = patch[k]
     if patch.get("api_key"):  # key 传入才更新；传 "" 保持不变
@@ -160,9 +160,19 @@ def _semaphore(n):
 
 def _post_chat(cfg, messages, max_tokens, timeout):
     url = str(cfg.get("base_url", "")).rstrip("/") + "/chat/completions"
-    body = json.dumps({"model": cfg.get("model", ""),
-                       "messages": messages, "max_tokens": max_tokens,
-                       "temperature": 0, "stream": False}).encode("utf-8")
+    body_data = {"model": cfg.get("model", ""),
+                 "messages": messages, "max_tokens": max_tokens,
+                 "temperature": 0, "stream": False}
+    # V4 起思考模式默认开启：思考 token 先耗尽 max_tokens → content=''（finish=length），
+    # 应用侧表现为"空响应"。auto 策略对默认思考的模型显式关闭（结构化 JSON 判定 + temperature=0
+    # 本就依赖确定性输出）；cfg.thinking = enabled/disabled 可强制覆盖。
+    _model = str(cfg.get("model", ""))
+    _thinking = str(cfg.get("thinking", "auto") or "auto").strip().lower()
+    if _thinking in ("enabled", "disabled"):
+        body_data["thinking"] = {"type": _thinking}
+    elif _thinking == "auto" and _model.startswith(("deepseek-flash", "deepseek-v4")):
+        body_data["thinking"] = {"type": "disabled"}
+    body = json.dumps(body_data).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     key = decrypt_key(str(cfg.get("api_key", "")))
     if key:
