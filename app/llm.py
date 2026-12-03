@@ -211,8 +211,9 @@ def _post_chat(cfg, messages, max_tokens, timeout):
     return content
 
 
-def chat(messages, max_tokens=600, temperature=0):
-    """同步调用：断路器 → 信号量 → 重试（指数退避 2 次）→ content"""
+def chat(messages, max_tokens=4000, temperature=0):
+    """同步调用：断路器 → 信号量 → 重试（指数退避 2 次）→ content
+    v1.5.2：默认预算 600→4000——思考模式下思维链先行，小预算会被吃空（finish=length 空响应）"""
     cfg = get_cfg()
     if not cfg.get("enabled"):
         raise LLMError("LLM 未启用。下一步：运营中心保存 llm_config 并开启 enabled")
@@ -246,7 +247,9 @@ def test():
             raise LLMError("LLM 未启用")
         _check_sensitive(cfg)
         _breaker_before_call()
-        content = _post_chat(cfg, [{"role": "user", "content": "ping，只回 pong"}], 8,
+        # 探针只验连通性：强制关思考（思考 token 会耗尽小预算导致空响应假阴性）
+        probe_cfg = dict(cfg); probe_cfg["thinking"] = "disabled"
+        content = _post_chat(probe_cfg, [{"role": "user", "content": "ping，只回 pong"}], 8,
                              min(float(cfg.get("timeout", 60)), 30))
         _breaker_on_success()
         return {"ok": True, "latency_ms": int((time.time() - t0) * 1000),

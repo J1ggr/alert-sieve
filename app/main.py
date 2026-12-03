@@ -2391,8 +2391,9 @@ def _judge_core(eid: int) -> dict:
                 {"role": "user", "content": (fewshots if fewshots else "") + card}]
     try:
         # v2.1 schema 输出长 JSON（DeepSeek 美化输出实测可达 900+ token），
-        # 默认 600 会截断 → 关口「输出不是合法 JSON」
-        content = llm.chat(messages, max_tokens=1500)
+        # 默认 600 会截断 → 关口「输出不是合法 JSON」；v1.5.2 思考模式 ON 后
+        # 思维链先行，4000 保证最终 JSON 有余量
+        content = llm.chat(messages, max_tokens=4000)
     except llm.LLMBroken:
         # v1.5：裸透传——单条接口转 503；批量执行器等待循环靠它识别限流
         raise
