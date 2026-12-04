@@ -1872,6 +1872,161 @@ def import_assets(payload: dict):
     return {"imported": n}
 
 
+# ---------- v1.5.3 资产标准化模板导入 + 单条添加（确定性解析，不走 AI） ----------
+
+_STD_COLS = ["类型", "IP/网段", "名称", "资产分类", "区域", "等级", "责任人", "开放端口", "备注"]
+_STD_TYPES = ("host", "cidr")
+_CLASS_VALUES = ("important", "normal", "edge")
+_ZONE_MAP = {"office": "office", "办公": "office", "server": "server", "服务器": "server",
+             "服务器区": "server", "dmz": "dmz", "DMZ": "dmz", "DMZ区": "dmz",
+             "iot": "iot", "物联网": "iot", "互联网": "unknown"}
+
+
+def _std_row_to_item(r: dict):
+    typ = str(r.get("类型") or "host").strip().lower()
+    if typ not in _STD_TYPES:
+        raise ValueError("类型必须是 host 或 cidr")
+    value = str(r.get("IP/网段") or "").strip()
+    if not value:
+        raise ValueError("IP/网段不能为空")
+    cls = str(r.get("资产分类") or "important").strip().lower()
+    if cls not in _CLASS_VALUES:
+        cls = "important"
+    zone = _ZONE_MAP.get(str(r.get("区域") or "").strip(), "unknown")
+    return {"type": typ, "value": value, "name": str(r.get("名称") or "").strip(),
+            "assetClass": cls, "zone": zone, "level": str(r.get("等级") or "").strip(),
+            "owner": str(r.get("责任人") or "").strip(),
+            "ports": str(r.get("开放端口") or "").strip(),
+            "reason": str(r.get("备注") or "").strip()}
+
+
+def _std_parse_rows(raw):
+    header = ["" if c is None else str(c).strip() for c in raw[0]]
+    if "IP/网段" not in header:
+        raise HTTPException(400, "表头缺少「IP/网段」列。下一步：请使用「下载导入模板」拿到的标准模板填写")
+    valid, invalid = [], []
+    for i, row in enumerate(raw[1:], start=2):
+        if all(c is None or str(c).strip() == "" for c in row):
+            continue
+        r = {header[j]: (row[j] if j < len(row) else "") for j in range(len(header))}
+        try:
+            valid.append(_std_row_to_item(r))
+        except ValueError as ex:
+            invalid.append({"row": i, "reason": str(ex),
+                            "raw": " ".join(str(c) for c in row[:4])[:120]})
+    return valid, invalid
+
+
+@app.get("/api/assets/template")
+def assets_template():
+    """下载资产标准化导入模板（xlsx，含示例行，导入前请删除）"""
+    try:
+        import openpyxl
+    except ImportError:
+        raise HTTPException(500, "服务端缺少 openpyxl。下一步：pip install openpyxl 后重启服务")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "资产导入"
+    ws.append(_STD_COLS)
+    ws.append(["host", "203.0.113.10", "业务服务器", "important", "server", "等保三级",
+               "张三", "22/tcp,443/tcp", "示例行，导入前请删除"])
+    ws.append(["cidr", "203.0.113.0/24", "办公网段", "normal", "office", "", "李四", "", "示例行，导入前请删除"])
+    for i, w in enumerate((10, 22, 28, 14, 12, 14, 12, 22, 30), start=1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    db.audit("assets_template_download", "assets", {})
+    return Response(buf.getvalue(),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": "attachment; filename=asset_import_template.xlsx"})
+
+
+@app.post("/api/assets/import_standard")
+async def assets_import_standard(file: UploadFile = File(...)):
+    """标准化模板上传：确定性列解析（不走 AI），返回校验结果与 token，确认后入库"""
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "文件为空")
+    name = (file.filename or "").lower()
+    if name.endswith((".xlsx", ".xlsm")):
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        raw = [list(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
+    elif name.endswith(".csv"):
+        enc, text = _detect_encoding(data)
+        raw = _csv_rows(text)
+    else:
+        raise HTTPException(400, "仅支持 xlsx/xlsm/csv。下一步：使用下载的标准模板填写")
+    if not raw:
+        raise HTTPException(400, "文件没有数据行")
+    valid, invalid = _std_parse_rows(raw)
+    if not valid:
+        raise HTTPException(400, "没有有效行：共 %d 行校验失败，首条错误：第 %d 行 %s"
+                             % (len(invalid), invalid[0]["row"], invalid[0]["reason"]))
+    token = hashlib.sha1(os.urandom(16)).hexdigest()[:16]
+    with open(os.path.join(_ASSET_TMP, "asset_std_%s.json" % token), "w", encoding="utf-8") as f:
+        json.dump({"items": valid, "invalid": invalid, "file": file.filename}, f, ensure_ascii=False)
+    db.audit("assets_std_upload", "assets", {"valid": len(valid), "invalid": len(invalid)})
+    return {"token": token, "valid": valid[:20], "valid_count": len(valid), "invalid": invalid}
+
+
+@app.post("/api/assets/import_standard/apply")
+def assets_import_standard_apply(payload: dict):
+    token = str((payload or {}).get("token") or "")
+    if not re.match(r"^[0-9a-f]{16}$", token):
+        raise HTTPException(400, "token 非法。下一步：重新上传文件")
+    p = os.path.join(_ASSET_TMP, "asset_std_%s.json" % token)
+    if not os.path.exists(p):
+        raise HTTPException(404, "预览已过期（1 小时）。下一步：重新上传文件")
+    with open(p, encoding="utf-8") as f:
+        data = json.load(f)
+    os.remove(p)
+    n = 0
+    for it in data["items"]:
+        db.execute("INSERT INTO assets(type,value,name,level,owner,roles_json,assetClass,"
+                   "zone,ports,expires_at,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (it.get("type", "cidr"), it.get("value", ""), it.get("name", ""),
+                    it.get("level", ""), it.get("owner", ""),
+                    json.dumps(["asset"], ensure_ascii=False), it.get("assetClass", "important"),
+                    str(it.get("zone", "") or ""), str(it.get("ports", "") or ""),
+                    "", it.get("reason", ""), db.now_iso()))
+        n += 1
+    db.audit("assets_std_import", "assets", {"count": n, "invalid": len(data.get("invalid", []))})
+    return {"imported": n, "invalid": data.get("invalid", [])}
+
+
+@app.post("/api/assets/add")
+def asset_add(payload: dict):
+    """单条添加：host 类型支持逗号分隔多个 IP 一次录入多条"""
+    value = str((payload or {}).get("value") or "").strip()
+    if not value:
+        raise HTTPException(400, "IP/网段不能为空。下一步：填单个 IP（host）或 CIDR 网段（cidr）")
+    typ = str(payload.get("type") or "host").strip().lower()
+    if typ not in _STD_TYPES:
+        typ = "host"
+    cls = str(payload.get("assetClass") or "important").strip().lower()
+    if cls not in _CLASS_VALUES:
+        cls = "important"
+    zone = _ZONE_MAP.get(str(payload.get("zone") or "").strip(), "unknown")
+    base = dict(payload)
+    if typ == "host":
+        parts = [x.strip() for x in re.split(r"[,，、;；|\s]+", value) if x.strip()] or [value]
+        items = [dict(base, value=v) for v in parts]
+    else:
+        items = [base]
+    n = 0
+    for it in items:
+        db.execute("INSERT INTO assets(type,value,name,level,owner,roles_json,assetClass,"
+                   "zone,ports,expires_at,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (typ, it.get("value", ""), str(it.get("name") or ""), str(it.get("level") or ""),
+                    str(it.get("owner") or ""), json.dumps(["asset"], ensure_ascii=False), cls,
+                    str(it.get("zone") or zone), str(it.get("ports") or ""),
+                    "", str(it.get("reason") or ""), db.now_iso()))
+        n += 1
+    db.audit("assets_add", "assets", {"count": n, "value": value})
+    return {"imported": n}
+
+
 # ---------- v1.5：资产台账上传 + AI 列映射（LLM 只出 spec，数据由确定性构建器产出） ----------
 
 ZONE_VALUES = ("office", "server", "dmz", "iot", "unknown")
@@ -2191,8 +2346,60 @@ def llm_config_put(payload: dict):
 
 
 @app.post("/api/llm/test")
-def llm_test():
-    return llm.test()
+def llm_test(payload: dict = None):
+    return llm.test((payload or {}).get("profile_id"))
+
+
+# ---------- v1.5.3 模型档案：多模型并存 + 切换生效 ----------
+
+@app.get("/api/llm/profiles")
+def llm_profiles_list():
+    act = llm.active_profile_id()
+    out = []
+    for p in llm.get_profiles():
+        out.append({"id": p["id"], "name": p.get("name", ""),
+                    "base_url": p.get("base_url", ""), "model": p.get("model", ""),
+                    "timeout": p.get("timeout", 60),
+                    "max_concurrency": p.get("max_concurrency", 4),
+                    "thinking": p.get("thinking", "auto"),
+                    "reasoning_effort": p.get("reasoning_effort", ""),
+                    "proxy": p.get("proxy", ""),
+                    "sensitive_only_local": bool(p.get("sensitive_only_local")),
+                    "has_key": bool(p.get("api_key")), "active": p["id"] == act})
+    return {"profiles": out, "active_id": act,
+            "enabled": bool(llm.get_cfg().get("enabled")),
+            "broken": bool(llm.breaker_open())}
+
+
+@app.post("/api/llm/profiles")
+def llm_profiles_save(payload: dict):
+    try:
+        pl = llm.save_profile(payload or {})
+    except llm.LLMError as ex:
+        raise HTTPException(400, str(ex))
+    db.audit("llm_profile_save", "config:llm_profiles",
+             {"id": pl["id"], "name": pl.get("name")})
+    return {"ok": True, "id": pl["id"]}
+
+
+@app.post("/api/llm/profiles/{pid}/activate")
+def llm_profiles_activate(pid: int):
+    try:
+        llm.activate_profile(pid)
+    except llm.LLMError as ex:
+        raise HTTPException(404, str(ex))
+    db.audit("llm_profile_activate", "config:llm_profiles", {"id": pid})
+    return {"ok": True, "active_id": pid}
+
+
+@app.delete("/api/llm/profiles/{pid}")
+def llm_profiles_delete(pid: int):
+    try:
+        llm.delete_profile(pid)
+    except llm.LLMError as ex:
+        raise HTTPException(400, str(ex))
+    db.audit("llm_profile_delete", "config:llm_profiles", {"id": pid})
+    return {"ok": True}
 
 
 def _llm_effect(batch_id: int) -> dict:

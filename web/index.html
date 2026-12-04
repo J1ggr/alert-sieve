@@ -31,6 +31,8 @@ nav a .kbdhint{font-size:11px;opacity:.75;margin-left:4px}
 .subtabs a:hover{color:var(--ink);border-color:var(--sub)}
 .subtabs a.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 .subtabs a .n{font-size:11px;opacity:.8;margin-left:3px}
+.filelist-cell{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filelist-cell .sub{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .clickable{cursor:pointer}
 .clickable:hover{filter:brightness(1.12);text-decoration:underline}
 .drawer-mask{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:60}
@@ -314,20 +316,47 @@ button.prefill:hover{color:#B26A00}
       <button @click="clearBatchChk">取消勾选</button>
       <span class="sub" v-if="batchSelCount<2">勾选 ≥2 个批次可跨批次浏览事件（处置回写各自批次）</span>
     </div>
-    <table v-if="batches.length"><thead><tr><th style="width:34px" title="勾选多个批次合并查看"></th><th>ID</th><th>批次名</th><th>时间</th><th>状态</th><th>原始</th><th>事件</th><th>P0</th><th>P1</th><th>去重丢弃</th><th>文件清单（行数/去重）</th><th>操作</th></tr></thead>
+    <table v-if="batches.length" style="table-layout:fixed"><thead><tr><th style="width:34px" title="勾选多个批次合并查看"></th><th style="width:44px">ID</th><th>批次名</th><th style="width:150px">时间</th><th style="width:64px">状态</th><th style="width:60px">原始</th><th style="width:60px">事件</th><th style="width:46px">P0</th><th style="width:46px">P1</th><th style="width:60px">去重丢弃</th><th style="width:260px">文件清单（行数/去重）</th><th style="width:150px">操作</th></tr></thead>
       <tbody><tr v-for="b in batches" :key="b.id">
         <td @click.stop><input type="checkbox" v-model="chkBatch[b.id]"></td>
         <td>{{b.id}}</td><td>{{b.name}}</td><td class="mono">{{b.created_at}}</td>
         <td><span class="tag" :class="b.status==='done'?'p2':b.status==='failed'?'p0':'undone'">{{b.status}}</span></td>
         <td>{{fmt(b.n_raw)}}</td><td>{{fmt(b.n_events)}}</td><td class="mono" style="color:var(--p0)">{{b.p0}}</td><td class="mono" style="color:var(--p1)">{{b.p1}}</td>
         <td>{{b.dedup_total}}</td>
-        <td><span class="sub">{{fileListText(b)}}</span></td>
+        <td class="filelist-cell" :title="fileListText(b)"><span class="sub">{{fileListText(b)}}</span></td>
         <td><button @click="selectBatch(b)">查看</button> <button class="danger" @click="delBatchAsk(b)">删除</button></td>
       </tr></tbody></table>
     <div v-else class="empty"><p>还没有批次</p><p class="sub">先在上方选择告警 CSV 文件完成首次导入</p></div>
   </div>
   <div class="card">
-    <h3>③ 资产导入（网段 CIDR / 主机 IP · 台账 AI 整理）<span class="sub">资产表是降噪分级与内网视角的唯一数据源</span></h3>
+    <h3>③ 资产导入（网段 CIDR / 主机 IP）<span class="sub">资产表是降噪分级与内网视角的唯一数据源</span></h3>
+    <p class="sub" style="margin:0 0 8px"><b>方式一：标准化模板导入</b>——下载模板按列填写后上传，确定性解析不走 AI，导入前逐行校验：</p>
+    <div class="filterbar">
+      <button class="mini" @click="assetTplDownload">⬇ 下载导入模板（xlsx）</button>
+      <input type="file" accept=".xlsx,.xlsm,.csv" @change="assetStdOnFile">
+      <button class="primary" :disabled="!assetStdToken||assetBusy" @click="assetStdApply">确认导入有效 {{assetStdValidN}} 条</button>
+      <span class="sub" v-if="assetStdInvalid.length" style="color:var(--p1)">无效 {{assetStdInvalid.length}} 行（明细见下方）</span>
+    </div>
+    <div v-if="assetStdInvalid.length" style="margin-top:8px">
+      <table><thead><tr><th style="width:70px">行号</th><th>失败原因</th><th>内容摘录</th></tr></thead>
+      <tbody><tr v-for="(x,i) in assetStdInvalid" :key="i"><td class="mono">{{x.row}}</td><td>{{x.reason}}</td><td class="mono sub">{{x.raw}}</td></tr></tbody></table>
+    </div>
+    <div style="border-top:1px dashed var(--line);margin:12px 0 8px;padding-top:8px">
+      <p class="sub" style="margin:0 0 8px"><b>方式二：单条添加</b>——资产较少时直接表单录入（单 IP 类型支持逗号分隔一次录多条）：</p>
+      <div class="filterbar">
+        <select v-model="assetOne.type" style="width:92px"><option value="host">单 IP</option><option value="cidr">网段</option></select>
+        <input type="text" v-model="assetOne.value" placeholder="IP / 网段（必填）" style="width:230px">
+        <input type="text" v-model="assetOne.name" placeholder="名称" style="width:140px">
+        <select v-model="assetOne.assetClass" style="width:110px"><option value="important">important</option><option value="normal">normal</option><option value="edge">edge</option></select>
+        <select v-model="assetOne.zone" style="width:100px"><option value="office">office</option><option value="server">server</option><option value="dmz">dmz</option><option value="iot">iot</option><option value="unknown">unknown</option></select>
+        <input type="text" v-model="assetOne.owner" placeholder="责任人" style="width:100px">
+        <input type="text" v-model="assetOne.ports" placeholder="端口画像如 22,443" style="width:130px">
+        <button class="primary" :disabled="!assetOne.value.trim()||assetBusy" @click="assetAddOne">＋ 添加</button>
+      </div>
+    </div>
+    <div style="border-top:1px dashed var(--line);margin:12px 0 8px;padding-top:8px">
+      <p class="sub" style="margin:0 0 8px"><b>方式三：AI 整理复杂台账（七清表等任意格式）</b>——上传后台账，AI 判断列含义生成映射：</p>
+    </div>
     <div class="filterbar">
       <input type="file" accept=".xlsx,.xlsm,.csv" @change="assetOnFile">
       <span v-if="assetToken" class="sub">已解析 {{assetRowsN}} 行 · {{assetCols.length}} 列 · 预览 1 小时内有效</span>
@@ -419,43 +448,42 @@ button.prefill:hover{color:#B26A00}
           <td class="mono">{{e.srcIp}}:{{e.srcPort}} → {{e.destIp}}:{{e.destPort}}</td>
           <td>{{e.hitCount}}</td>
           <td><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span>
-            <template v-if="llmTag(e)"><span class="tag llmtag clickable" :class="llmTag(e).cls" :title="'点击展开/收起 AI 研判结果'" @click.stop="aiToggle(e)">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
+            <template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="'AI 研判建议（点左侧箭头展开详情）'">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
           <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
-        </tr>
-        <tr v-if="evAiOpen[e.id]" class="expandrow">
-          <td :colspan="mergeMode?11:10">
-            <div v-if="evAiLoading[e.id]" class="sub" style="padding:8px">AI 研判数据加载中…</div>
-            <ev-detail-body v-else-if="evAiData[e.id]&&evAiData[e.id].llm_judged_at"
-              :d="evAiData[e.id]"
-              @judge="v=>aiJudgeRow(e,v)" @undo="doUndo(e.id)"
-              @open-related="openDrawerById" @open-full="openFullDetail(e)"></ev-detail-body>
-            <div v-else class="sub" style="padding:4px 0">
-              该事件尚未 AI 研判——勾选本行后点上方「🤖 AI 研判已选」，或在研判模式进卡预审。
-            </div>
-          </td>
         </tr>
         <tr v-if="evExpanded[e.id]" class="expandrow">
           <td :colspan="mergeMode?11:10">
-            <div v-if="evExpanded[e.id]==='loading'" class="sub" style="padding:8px">载荷加载中…</div>
-            <div v-else-if="evExpanded[e.id]" class="expbody">
-              <div class="expline">
-                <span class="tag" :class="prioClass(e)">{{e.priority}}</span>
-                <span class="mono sub">#{{e.id}} · 分数构成：</span>
-                <span v-if="evExpanded[e.id].score_explain" class="mono sub">
-                  基础 {{evExpanded[e.id].score_explain.base}} × 资产 {{evExpanded[e.id].score_explain.asset}} × 链 {{evExpanded[e.id].score_explain.chain}} = <b style="color:var(--brand)">{{e.score}}</b>
-                </span>
-                <span v-else class="sub">—</span>
-                <span class="sub" style="margin-left:14px">关联事件 {{(evExpanded[e.id].related||[]).length}} 条</span>
-                <span style="flex:1"></span>
-                <button class="mini" @click.stop="openEvent(e)">打开完整详情卡片 ↓</button>
+            <div v-if="evExpanded[e.id]==='loading'" class="sub" style="padding:8px">详情加载中…</div>
+            <template v-else>
+              <!-- AI 研判结果（点箭头一次性展开：AI 结论 + 载荷同屏） -->
+              <ev-detail-body v-if="evAiData[e.id]&&evAiData[e.id].llm_judged_at"
+                :d="evAiData[e.id]"
+                @judge="v=>aiJudgeRow(e,v)" @undo="doUndo(e.id)"
+                @open-related="openDrawerById" @open-full="openFullDetail(e)"></ev-detail-body>
+              <div v-else class="sub" style="padding:4px 0">
+                该事件尚未 AI 研判——勾选本行后点上方「🤖 AI 研判已选」，或在研判模式进卡预审。
               </div>
-              <div class="expline">
-                <span class="sub">证据载荷（{{evExpanded[e.id].ruleId}} · severity={{evExpanded[e.id].severity}}）</span>
+              <!-- 载荷与原始数据 -->
+              <div style="border-top:1px dashed var(--line);margin-top:10px;padding-top:10px">
+                <div class="expline">
+                  <span class="tag" :class="prioClass(e)">{{e.priority}}</span>
+                  <span class="mono sub">#{{e.id}} · 分数构成：</span>
+                  <span v-if="evExpanded[e.id].score_explain" class="mono sub">
+                    基础 {{evExpanded[e.id].score_explain.base}} × 资产 {{evExpanded[e.id].score_explain.asset}} × 链 {{evExpanded[e.id].score_explain.chain}} = <b style="color:var(--brand)">{{e.score}}</b>
+                  </span>
+                  <span v-else class="sub">—</span>
+                  <span class="sub" style="margin-left:14px">关联事件 {{(evExpanded[e.id].related||[]).length}} 条</span>
+                  <span style="flex:1"></span>
+                  <button class="mini" @click.stop="openEvent(e)">打开完整详情卡片 ↓</button>
+                </div>
+                <div class="expline">
+                  <span class="sub">证据载荷（{{evExpanded[e.id].ruleId}} · severity={{evExpanded[e.id].severity}}）</span>
+                </div>
+                <pre class="raw">{{evExpanded[e.id].raw_parsed_text}}</pre>
+                <div class="expline sub">原始数据行</div>
+                <pre class="raw" style="max-height:180px">{{evExpanded[e.id].raw}}</pre>
               </div>
-              <pre class="raw">{{evExpanded[e.id].raw_parsed_text}}</pre>
-              <div class="expline sub">原始数据行</div>
-              <pre class="raw" style="max-height:180px">{{evExpanded[e.id].raw}}</pre>
-            </div>
+            </template>
           </td>
         </tr>
       </template></tbody></table>
@@ -870,40 +898,68 @@ button.prefill:hover{color:#B26A00}
     <div v-else class="empty"><p>暂无模板</p><p class="sub">可在导入中心预览后从"未命中 → 新建模板"创建，或直接新建</p></div>
   </div>
   <div class="card" v-if="opsSub==='llm'">
-    <h3>LLM 智能研判配置 <span class="sub" v-if="llmCfg.broken" style="color:var(--p0)">⚠ 断路器已打开（降级纯规则模式）</span><span class="sub" v-else-if="llmCfg.enabled">✔ 已启用</span></h3>
-    <div class="llm-grid">
-      <label>启用</label>
-      <label class="sw"><input type="checkbox" v-model="llmCfg.enabled"> enabled（关闭则全量走规则引擎）</label>
-      <label>Provider</label>
-      <input type="text" value="openai_compat（固定）" disabled>
-      <label>Base URL</label>
-      <input type="text" v-model="llmCfg.base_url" placeholder="https://api.example.com/v1" title="OpenAI 兼容 /v1/chat/completions，Ollama 填 http://127.0.0.1:11434/v1">
-      <label>API Key</label>
-      <input type="password" v-model="llmKey" placeholder="留空保持不变" autocomplete="new-password" style="width:100%">
-      <label>模型</label>
-      <input type="text" v-model="llmCfg.model" placeholder="如 gpt-4o-mini / qwen2.5:14b">
-      <p class="sub span2" style="margin:-4px 0 4px">常用模型名：DeepSeek 填 <code>deepseek-chat</code> 或 <code>deepseek-reasoner</code>（没有 deepseek-flash）；Ollama 填 <code>qwen2.5:7b</code> 等；公司网关填网关文档提供的模型名。国内 API（DeepSeek/通义等）默认直连不走代理；海外 Provider 可在下方高级项填代理。</p>
-      <label>并发上限</label>
-      <input type="number" v-model.number="llmCfg.max_concurrency" min="1" max="16">
-      <label>代理（高级）</label>
-      <input type="text" v-model="llmCfg.proxy" placeholder="留空=直连（国内 API 推荐）；海外 Provider 填如 http://127.0.0.1:7897">
-      <label>本地脱敏</label>
-      <label class="sw span2"><input type="checkbox" v-model="llmCfg.sensitive_only_local"> sensitive_only_local（敏感载荷仅送本地模型，云端通道不外发原始载荷；默认关闭）</label>
+    <h3>LLM 智能研判配置（多模型档案） <span class="sub" v-if="llmCfg.broken" style="color:var(--p0)">⚠ 断路器已打开（降级纯规则模式）</span><span class="sub" v-else-if="llmCfg.enabled">✔ 已启用</span><span class="sub" v-else style="color:var(--p1)">✘ 全局未启用（关闭则全量走规则引擎）</span></h3>
+    <div class="filterbar" style="margin-bottom:10px">
+      <label class="sw"><input type="checkbox" v-model="llmCfg.enabled" @change="llmToggleEnabled"> 全局启用 LLM 研判</label>
+      <span style="flex:1"></span>
+      <button class="primary" @click="profNew">＋ 新增模型档案</button>
     </div>
-    <div class="filterbar" style="margin-top:12px">
-      <button class="primary" @click="saveLlmCfg" :disabled="llmBusy">保存配置</button>
-      <button @click="testLlm" :disabled="llmBusy">连接测试</button>
-      <span class="sub" v-if="llmCfg.has_key">已存有 Key（永不回显明文）</span>
-    </div>
+    <table v-if="llmProfiles.length"><thead><tr><th>生效</th><th>档案</th><th>模型</th><th>Base URL</th><th>思考参数</th><th>Key</th><th style="width:230px">操作</th></tr></thead>
+      <tbody><tr v-for="p in llmProfiles" :key="p.id">
+        <td><span class="tag" :class="p.active?'p2':'plain'">{{p.active?'✔ 生效中':'—'}}</span></td>
+        <td><b>{{p.name}}</b></td>
+        <td class="mono">{{p.model}}</td>
+        <td class="sub mono">{{p.base_url}}</td>
+        <td><span class="tag plain">{{thinkingText(p)}}</span><span class="tag plain" v-if="p.thinking==='enabled'&&p.reasoning_effort">强度 {{p.reasoning_effort}}</span></td>
+        <td><span class="sub">{{p.has_key?'已存':'无'}}</span></td>
+        <td>
+          <button class="mini" v-if="!p.active" @click="profActivate(p)">设为生效</button>
+          <button class="mini" @click="profTest(p)" :disabled="profBusy">测试</button>
+          <button class="mini" @click="profEdit(p)">编辑</button>
+          <button class="mini" v-if="!p.active" @click="profDeleteAsk(p)" style="color:var(--p0)">删除</button>
+        </td>
+      </tr></tbody></table>
+    <div v-else class="sub">尚未有模型档案——点「＋ 新增模型档案」创建第一份配置。</div>
     <div class="testline" v-if="llmTest">
       <template v-if="llmTest.ok">
-        <span class="tag p2">连接成功</span> 延迟 <b class="mono">{{llmTest.latency_ms}} ms</b> · 模型 <span class="mono">{{llmTest.model}}</span>
+        <span class="tag p2">连接成功</span> <span v-if="llmTest.profile" class="sub">[{{llmTest.profile}}] </span>延迟 <b class="mono">{{llmTest.latency_ms}} ms</b> · 模型 <span class="mono">{{llmTest.model}}</span>
       </template>
       <template v-else>
         <span class="tag p0">连接失败</span> <span class="sub">{{llmTest.error}}</span>
       </template>
     </div>
-    <p class="sub" style="margin-top:8px">confidence ≥ 95 且判定误报 → 自动写 verdict（verdict_source=llm_auto）；threat 只出建议等人工复核。</p>
+    <p class="sub" style="margin-top:8px">模型名示例：DeepSeek 现役 <code>deepseek-flash</code> / <code>deepseek-v4-pro</code>（deepseek-chat 为已弃用兼容别名）；Ollama 填 <code>qwen2.5:7b</code> 等。思考参数：「跟随默认」对 flash 系自动关思考；「强制开启」可配强度（low / high / max）。confidence ≥ 95 且判定误报 → 自动写 verdict（verdict_source=llm_auto）；threat 只出建议等人工复核。</p>
+  </div>
+
+  <!-- v1.5.3 模型档案编辑弹层 -->
+  <div class="modal-mask" v-if="profModal" @click.self="profModal=false">
+    <div class="modal" style="width:560px">
+      <h3>{{llmProf.id?'编辑模型档案':'新增模型档案'}}</h3>
+      <div class="llm-grid">
+        <label>档案名称</label><input type="text" v-model="llmProf.name" placeholder="如 DeepSeek-flash 生产">
+        <label>Base URL</label><input type="text" v-model="llmProf.base_url" placeholder="只填到根域名，如 https://api.deepseek.com">
+        <label>API Key</label><input type="password" v-model="llmProf.api_key" :placeholder="llmProf.id?'留空保持不变':'sk-...'" autocomplete="new-password">
+        <label>模型</label><input type="text" v-model="llmProf.model" placeholder="如 deepseek-flash / qwen2.5:14b">
+        <label>并发上限</label><input type="number" v-model.number="llmProf.max_concurrency" min="1" max="16">
+        <label>思考开关</label>
+        <select v-model="llmProf.thinking">
+          <option value="auto">跟随默认（flash 系自动关）</option>
+          <option value="enabled">强制开启</option>
+          <option value="disabled">强制关闭</option>
+        </select>
+        <label>思考强度</label>
+        <select v-model="llmProf.reasoning_effort" :disabled="llmProf.thinking!=='enabled'">
+          <option value="">默认（不指定）</option><option value="low">low</option><option value="high">high</option><option value="max">max</option>
+        </select>
+        <label>代理（高级）</label><input type="text" v-model="llmProf.proxy" placeholder="留空=直连（国内 API 推荐）">
+        <label>本地脱敏</label><label class="sw"><input type="checkbox" v-model="llmProf.sensitive_only_local"> 敏感载荷仅送本地模型</label>
+      </div>
+      <div class="filterbar" style="margin-top:12px">
+        <button class="primary" @click="profSave" :disabled="profBusy">保存档案</button>
+        <button @click="profModal=false">取消</button>
+        <span class="sub" v-if="profSaveMsg">{{profSaveMsg}}</span>
+      </div>
+    </div>
   </div>
   <div class="card" v-if="opsSub==='prompt'">
     <h3>提示词编辑器 <span class="sub">当前版本 <span class="tag plain">{{promptEd.version||'—'}}</span>
@@ -1134,8 +1190,14 @@ setup(){
   function mkChart(name,opt){
     if(typeof echarts==='undefined')return; /* CDN/vendor 未就绪时跳过，避免 console error */
     const el=chartRefs[name].value; if(!el)return;
-    if(!charts[name])charts[name]=echarts.init(el);
-    charts[name].clear(); charts[name].setOption(opt);
+    let c=charts[name];
+    /* v-if 重挂后旧实例指向已销毁 DOM → 必须检测并重建，否则画面空白 */
+    if(c && c.getDom()!==el){c.dispose();c=null;delete charts[name];}
+    if(!c){
+      if(!el.clientWidth||!el.clientHeight)return; /* 容器未布局（隐藏态），等可见时重绘 */
+      c=echarts.init(el); charts[name]=c;
+    }
+    c.clear(); c.setOption(opt); c.resize();
   }
   function bindChartClicks(){
     const on=(name,fn)=>{const c=charts[name];if(!c)return;c.off('click');c.on('click',fn);};
@@ -1240,6 +1302,49 @@ setup(){
   }
   function fileListText(b){return (b.files_json||[]).map(f=>f.file+'('+f.rows+'行/去重'+f.dedup_drop+')').join('；')||'—';}
   const assets=ref([]); const assetJson=ref('');
+  /* ---------- v1.5.3 资产导入三通道：模板下载/标准化导入/单条添加 ---------- */
+  const assetStdToken=ref(''); const assetStdValidN=ref(0); const assetStdInvalid=ref([]);
+  function assetTplDownload(){
+    const a=document.createElement('a'); a.href='/api/assets/template';
+    a.download='asset_import_template.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function assetStdOnFile(ev){
+    const f=ev.target.files[0]||null; ev.target.value='';
+    assetStdToken.value=''; assetStdInvalid.value=[]; assetStdValidN.value=0;
+    if(!f)return;
+    assetBusy.value=true;
+    const fd=new FormData(); fd.append('file',f);
+    api('/assets/import_standard',{method:'POST',body:fd})
+      .then(d=>{assetStdToken.value=d.token;assetStdValidN.value=d.valid_count;assetStdInvalid.value=d.invalid||[];
+        toast('校验完成：有效 '+d.valid_count+' 行 · 无效 '+(d.invalid||[]).length+' 行，确认后写入','ok');})
+      .catch(e=>toast('标准化导入解析失败：'+e.message,'err'))
+      .finally(()=>{assetBusy.value=false;});
+  }
+  async function assetStdApply(){
+    if(!assetStdToken.value)return;
+    assetBusy.value=true;
+    try{
+      const r=await api('/assets/import_standard/apply',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({token:assetStdToken.value})});
+      toast('资产导入成功 '+r.imported+' 条'+((r.invalid||[]).length?('（跳过无效 '+(r.invalid||[]).length+' 行）'):''),'ok');
+      assetStdToken.value=''; assetStdValidN.value=0; assetStdInvalid.value=[];
+      loadAssets();
+    }catch(e){toast(e.message,'err');}
+    assetBusy.value=false;
+  }
+  const assetOne=reactive({type:'host',value:'',name:'',assetClass:'important',zone:'server',level:'',owner:'',ports:'',reason:''});
+  async function assetAddOne(){
+    if(!assetOne.value.trim()){toast('请填写 IP/网段','err');return;}
+    assetBusy.value=true;
+    try{
+      const r=await api('/assets/add',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(Object.assign({},assetOne))});
+      toast('资产已添加 '+r.imported+' 条','ok');
+      Object.assign(assetOne,{value:'',name:'',level:'',ports:'',reason:''});
+      loadAssets();
+    }catch(e){toast(e.message,'err');}
+    assetBusy.value=false;
+  }
   async function loadAssets(){try{assets.value=await api('/assets')}catch(e){assets.value=[]}}
   async function importAssets(){
     try{
@@ -1410,9 +1515,10 @@ setup(){
     if(evExpanded[e.id]==='loading')return;
     evExpanded[e.id]='loading';
     try{
-      const d=await api('/events/'+e.id);
-      d.raw_parsed_text=fmtSamples(d);
+      /* v1.5.3 合并展开：一次取数同时供 AI 研判条与载荷块使用（缓存进 evAiData） */
+      const d=await fetchEventDetail(e.id);
       evExpanded[e.id]=d;
+      evAiData[e.id]=d;
     }catch(err){delete evExpanded[e.id];toast(err.message,'err');}
   }
   async function openEventById(id){
@@ -1424,27 +1530,21 @@ setup(){
       loadWorkflow(id);
     }catch(e){toast(e.message,'err');}
   }
-  /* v1.5.2：点列表 AI 标签 → 事件行正下方就地展开 AI 研判结果（懒加载单条详情，缓存复用） */
-  const evAiOpen=reactive({}); const evAiData=reactive({}); const evAiLoading=reactive({});
+  /* v1.5.3 展开合并后：evAiData 与 evExpanded 共用同一次取数；aiJudgeRow 处置后双缓存同步刷新 */
+  const evAiData=reactive({});
   async function fetchEventDetail(id){
     const d=await api('/events/'+id);
     d.raw_parsed_text=fmtSamples(d);
     d.score_explain=d.score_explain_parsed||null;
     return d;
   }
-  function aiToggle(e){
-    if(evAiOpen[e.id]){delete evAiOpen[e.id];return;}
-    evAiOpen[e.id]=true;
-    if(!evAiData[e.id]){
-      evAiLoading[e.id]=true;
-      fetchEventDetail(e.id).then(d=>{evAiData[e.id]=d;})
-        .catch(err=>{toast(err.message,'err');delete evAiOpen[e.id];})
-        .finally(()=>{delete evAiLoading[e.id];});
-    }
-  }
   async function aiJudgeRow(e,verdict){
     await judge(e,verdict);
-    try{evAiData[e.id]=await fetchEventDetail(e.id);}catch(err){}
+    try{
+      const d=await fetchEventDetail(e.id);
+      evAiData[e.id]=d;
+      if(evExpanded[e.id]&&evExpanded[e.id]!=='loading')evExpanded[e.id]=d;
+    }catch(err){}
   }
   /* 打开页面下方完整详情卡并平滑滚动定位（按钮/关联事件行入口） */
   async function openFullDetail(e){await openFullDetailById(e.id);}
@@ -1658,30 +1758,65 @@ setup(){
   const regressBusy=ref(false); const regressOut=ref('');
   /* ---------- 三期：LLM 配置卡 ---------- */
   const llmCfg=reactive({enabled:false,provider:'openai_compat',base_url:'',model:'',max_concurrency:4,sensitive_only_local:false,proxy:'',has_key:false,broken:false});
-  const llmKey=ref(''); const llmTest=ref(null); const llmBusy=ref(false);
+  const llmTest=ref(null); const llmBusy=ref(false);
   async function loadLlmCfg(){
     try{const c=await api('/llm/config');Object.assign(llmCfg,c);}
     catch(e){toast('LLM 配置读取失败：'+e.message,'err');}
   }
-  async function saveLlmCfg(){
-    llmBusy.value=true;
+  /* ---------- v1.5.3 多模型档案 ---------- */
+  const llmProfiles=ref([]); const profModal=ref(false); const profBusy=ref(false); const profSaveMsg=ref('');
+  const llmProf=reactive({id:null,name:'',base_url:'',api_key:'',model:'',timeout:60,max_concurrency:4,thinking:'auto',reasoning_effort:'',proxy:'',sensitive_only_local:false});
+  function thinkingText(p){return {auto:'跟随默认',enabled:'强制开启',disabled:'强制关闭'}[p.thinking]||p.thinking;}
+  async function loadLlmProfiles(){
     try{
-      await api('/llm/config',{method:'PUT',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({enabled:llmCfg.enabled,provider:'openai_compat',base_url:llmCfg.base_url,
-          api_key:llmKey.value, /* 后端 llm.save_cfg 只读 api_key */
-          model:llmCfg.model,max_concurrency:llmCfg.max_concurrency,
-          sensitive_only_local:llmCfg.sensitive_only_local,proxy:llmCfg.proxy||''})});
-      llmKey.value='';
-      toast('LLM 配置已保存'+(llmCfg.has_key?'（Key 未变更）':''),'ok');
-      loadLlmCfg();
-    }catch(e){toast('保存失败：'+e.message,'err');}
-    llmBusy.value=false;
+      const d=await api('/llm/profiles');
+      llmProfiles.value=d.profiles||[];
+      llmCfg.enabled=d.enabled; llmCfg.broken=d.broken;
+    }catch(e){toast('模型档案读取失败：'+e.message,'err');}
   }
-  async function testLlm(){
-    llmBusy.value=true; llmTest.value=null;
-    try{llmTest.value=await api('/llm/test',{method:'POST'});}
-    catch(e){llmTest.value={ok:false,error:e.message};}
-    llmBusy.value=false;
+  function profNew(){
+    Object.assign(llmProf,{id:null,name:'',base_url:'',api_key:'',model:'',timeout:60,max_concurrency:4,thinking:'auto',reasoning_effort:'',proxy:'',sensitive_only_local:false});
+    profSaveMsg.value=''; profModal.value=true;
+  }
+  function profEdit(p){
+    Object.assign(llmProf,{id:p.id,name:p.name,base_url:p.base_url,api_key:'',model:p.model,
+      timeout:p.timeout,max_concurrency:p.max_concurrency,thinking:p.thinking,
+      reasoning_effort:p.reasoning_effort||'',proxy:p.proxy||'',sensitive_only_local:p.sensitive_only_local});
+    profSaveMsg.value=''; profModal.value=true;
+  }
+  async function profSave(){
+    profBusy.value=true;
+    try{
+      await api('/llm/profiles',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(Object.assign({},llmProf,{api_key:llmProf.api_key||undefined}))});
+      profSaveMsg.value=''; profModal.value=false;
+      toast('模型档案已保存（编辑生效档案会即时写穿）','ok');
+      loadLlmProfiles();
+    }catch(e){profSaveMsg.value='保存失败：'+e.message;}
+    profBusy.value=false;
+  }
+  async function profActivate(p){
+    try{await api('/llm/profiles/'+p.id+'/activate',{method:'POST'});toast('已切换生效：'+p.name,'ok');loadLlmProfiles();}
+    catch(e){toast(e.message,'err');}
+  }
+  async function profDeleteAsk(p){
+    if(!confirm('删除模型档案「'+p.name+'」？'))return;
+    try{await api('/llm/profiles/'+p.id,{method:'DELETE'});toast('档案已删除','ok');loadLlmProfiles();}
+    catch(e){toast(e.message,'err');}
+  }
+  async function profTest(p){
+    profBusy.value=true; llmTest.value=null;
+    try{
+      const r=await api('/llm/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile_id:p.id})});
+      r.profile=p.name; llmTest.value=r;
+    }catch(e){llmTest.value={ok:false,error:e.message,profile:p.name};}
+    profBusy.value=false;
+  }
+  async function llmToggleEnabled(){
+    try{
+      await api('/llm/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:llmCfg.enabled})});
+      toast(llmCfg.enabled?'LLM 已全局启用':'LLM 已全局关闭（全量走规则引擎）','ok');
+    }catch(e){toast(e.message,'err');loadLlmCfg();}
   }
   /* ---------- 三期：提示词编辑器 ---------- */
   const promptEd=reactive({version:'',template:'',regress_pass:null});
@@ -1719,7 +1854,7 @@ setup(){
     }catch(e){iocs.value=[];}
   }
   async function loadOps(){
-    loadLlmCfg(); loadPrompt(); loadIocs();
+    loadLlmCfg(); loadLlmProfiles(); loadPrompt(); loadIocs();
     try{golden.value=await api('/golden')}catch(e){golden.value=[]}
     try{audit.value=await api('/audit')}catch(e){audit.value=[]}
     loadTemplates();
@@ -1990,7 +2125,12 @@ setup(){
   function renderChainChart(){
     const c=chainSel.value; const el=chChain.value; if(!c||!el)return;
     if(typeof echarts==='undefined')return;
-    if(!charts.chChain)charts.chChain=echarts.init(el);
+    let cc=charts.chChain;
+    if(cc && cc.getDom()!==el){cc.dispose();cc=null;delete charts.chChain;}
+    if(!cc){
+      if(!el.clientWidth||!el.clientHeight)return;
+      cc=echarts.init(el); charts.chChain=cc;
+    }
     const evs=c.events||[];
     const pts=evs.map(e=>({value:[e.time,Math.max(0,STAGE_ORDER.indexOf(e.stage))],
       stage:e.stage,ev:e,name:e.ruleName,itemStyle:{color:STAGE_COLORS[e.stage]||'#64748B'}}));
@@ -2063,7 +2203,7 @@ setup(){
   return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,
     st,statFlip,drillPriority,chPie,chRule,chHour,chSrc,chTrend,
     stdFields,impFiles,impName,impBusy,preview,mapEdit,job,onFiles,doPreview,doImport,fileListText,
-    assets,assetJson,importAssets,
+    assets,assetJson,importAssets,assetTplDownload,assetStdOnFile,assetStdApply,assetStdToken,assetStdValidN,assetStdInvalid,assetOne,assetAddOne,
     evFilter,events,evSel,loadEvents,openEvent,openEventById,prioClass,verdictText,verdictClass,prioColor,
     evExpanded,toggleEvExpand,
     judge,doUndo,undoAvail,
@@ -2073,7 +2213,7 @@ setup(){
     triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,
     alCols,alColsOn,alFilter,alRows,alTotal,alPage,alPages,alSort,alSortMark,alGo,alSel,alPayloadHtml,resetAlFilter,saveCols,openAlert,
     promptTemplate,golden,audit,regressBusy,regressOut,doRegress,
-    llmCfg,llmKey,llmTest,llmBusy,loadLlmCfg,saveLlmCfg,testLlm,
+    llmCfg,llmTest,llmBusy,loadLlmCfg,loadLlmProfiles,llmProfiles,llmProf,profModal,profBusy,profSaveMsg,profNew,profEdit,profSave,profActivate,profDeleteAsk,profTest,llmToggleEnabled,thinkingText,
     promptEd,promptBusy,regressRes,loadPrompt,savePrompt,runPromptRegress,
     iocs,loadIocs,delBatch,delBatchSure,delBusy,delBatchAsk,delBatchDo,
     triLlmRes,triPreBusy,triPrejudge,triAdopt,triWfNext,
@@ -2083,7 +2223,7 @@ setup(){
     aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
     WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
-    aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiOpen,evAiData,evAiLoading,aiToggle,aiJudgeRow,openFullDetail,openFullDetailById,
+    aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiData,aiJudgeRow,openFullDetail,openFullDetailById,
     evPage,evPages,evTotal,evPageSize,evPageJump,evGo,
     drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,chainsFiltered,chainsThirdCount,chainHideThird,

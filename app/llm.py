@@ -85,6 +85,123 @@ def save_cfg(patch: dict):
     return cfg
 
 
+# ---------- 模型档案（v1.5.3：多模型并存，切换生效） ----------
+
+THINKING_CHOICES = ("auto", "enabled", "disabled")
+EFFORT_CHOICES = ("low", "high", "max")
+
+
+def get_profiles() -> list:
+    """模型档案列表；首次访问自动把现有单配置迁移为「默认」档案并置为生效"""
+    pls = db.get_config("llm_profiles") or []
+    if not pls:
+        cfg = get_cfg()
+        pls = [{"id": 1, "name": "默认",
+                "base_url": cfg.get("base_url", ""), "model": cfg.get("model", ""),
+                "api_key": cfg.get("api_key", ""), "timeout": cfg.get("timeout", 60),
+                "max_concurrency": cfg.get("max_concurrency", 4),
+                "thinking": cfg.get("thinking", "auto"), "reasoning_effort": "",
+                "proxy": cfg.get("proxy", ""),
+                "sensitive_only_local": bool(cfg.get("sensitive_only_local"))}]
+        db.set_config("llm_profiles", pls)
+        cfg["active_profile"] = 1
+        db.set_config("llm_config", cfg)
+    return pls
+
+
+def active_profile_id() -> int:
+    cfg = get_cfg()
+    pid = cfg.get("active_profile")
+    pls = get_profiles()
+    if pid in [p["id"] for p in pls]:
+        return int(pid)
+    return pls[0]["id"]
+
+
+def save_profile(patch: dict) -> dict:
+    pls = get_profiles()
+    name = str(patch.get("name") or "").strip()
+    if not name:
+        raise LLMError("档案名称不能为空。下一步：填写名称后保存")
+    thinking = str(patch.get("thinking") or "auto")
+    if thinking not in THINKING_CHOICES:
+        raise LLMError("thinking 取值非法（auto/enabled/disabled）")
+    effort = str(patch.get("reasoning_effort") or "").strip().lower()
+    if effort and effort not in EFFORT_CHOICES:
+        raise LLMError("reasoning_effort 取值非法（low/high/max，留空=不指定）")
+    pid = patch.get("id")
+    if pid:
+        pl = next((p for p in pls if p["id"] == pid), None)
+        if not pl:
+            raise LLMError("档案不存在。下一步：刷新档案列表后重试")
+        for k in ("base_url", "model", "timeout", "max_concurrency", "proxy"):
+            if patch.get(k) is not None:
+                pl[k] = patch[k]
+        if patch.get("sensitive_only_local") is not None:
+            pl["sensitive_only_local"] = bool(patch["sensitive_only_local"])
+        pl["name"] = name
+        pl["thinking"] = thinking
+        pl["reasoning_effort"] = effort
+        if patch.get("api_key"):
+            pl["api_key"] = encrypt_key(str(patch["api_key"]))
+    else:
+        pl = {"id": (max((p["id"] for p in pls), default=0) + 1), "name": name,
+              "base_url": str(patch.get("base_url") or ""), "model": str(patch.get("model") or ""),
+              "api_key": encrypt_key(str(patch.get("api_key"))) if patch.get("api_key") else "",
+              "timeout": patch.get("timeout") or 60,
+              "max_concurrency": patch.get("max_concurrency") or 4,
+              "thinking": thinking, "reasoning_effort": effort,
+              "proxy": str(patch.get("proxy") or ""),
+              "sensitive_only_local": bool(patch.get("sensitive_only_local"))}
+        pls.append(pl)
+    db.set_config("llm_profiles", pls)
+    # 编辑的是生效档案 → 写穿到生效配置，立即生效
+    if pid and pid == active_profile_id():
+        activate_profile(pl["id"])
+    return pl
+
+
+def activate_profile(pid: int) -> dict:
+    pls = get_profiles()
+    pl = next((p for p in pls if p["id"] == pid), None)
+    if not pl:
+        raise LLMError("档案不存在")
+    cfg = get_cfg()
+    for k in ("base_url", "model", "api_key", "timeout", "max_concurrency",
+              "proxy", "sensitive_only_local"):
+        cfg[k] = pl.get(k, DEFAULT_CFG.get(k))
+    cfg["thinking"] = pl.get("thinking", "auto")
+    cfg["reasoning_effort"] = pl.get("reasoning_effort", "")
+    cfg["active_profile"] = int(pid)
+    db.set_config("llm_config", cfg)
+    breaker_reset()
+    return cfg
+
+
+def delete_profile(pid: int):
+    pls = get_profiles()
+    if len(pls) <= 1:
+        raise LLMError("至少保留一个档案")
+    if pid == active_profile_id():
+        raise LLMError("不能删除生效中的档案。下一步：先把其他档案设为生效")
+    db.set_config("llm_profiles", [p for p in pls if p["id"] != pid])
+
+
+def profile_cfg(pid: int) -> dict:
+    """取某档案的等效调用配置（不检查全局 enabled，供按档案测试用）"""
+    pl = next((p for p in get_profiles() if p["id"] == pid), None)
+    if not pl:
+        raise LLMError("档案不存在")
+    cfg = dict(DEFAULT_CFG)
+    for k in ("base_url", "model", "timeout", "max_concurrency", "proxy"):
+        cfg[k] = pl.get(k, DEFAULT_CFG.get(k))
+    cfg["api_key"] = pl.get("api_key", "")
+    cfg["thinking"] = pl.get("thinking", "auto")
+    cfg["reasoning_effort"] = pl.get("reasoning_effort", "")
+    cfg["enabled"] = True
+    return cfg
+
+
 def is_local_url(base_url: str) -> bool:
     try:
         host = urllib.parse.urlparse(base_url).hostname or ""
@@ -172,6 +289,11 @@ def _post_chat(cfg, messages, max_tokens, timeout):
         body_data["thinking"] = {"type": _thinking}
     elif _thinking == "auto" and _model.startswith(("deepseek-flash", "deepseek-v4")):
         body_data["thinking"] = {"type": "disabled"}
+    # 思考强度（官方参数 reasoning_effort：low/high/max），仅思考开启时有意义
+    if body_data.get("thinking", {}).get("type") == "enabled":
+        _eff = str(cfg.get("reasoning_effort", "") or "").strip().lower()
+        if _eff in EFFORT_CHOICES:
+            body_data["reasoning_effort"] = _eff
     body = json.dumps(body_data).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     key = decrypt_key(str(cfg.get("api_key", "")))
@@ -238,12 +360,19 @@ def chat(messages, max_tokens=4000, temperature=0):
     raise LLMError("LLM 调用失败（重试耗尽）：%s" % str(last_err)[:300])
 
 
-def test():
-    """连接测试：发 1 条 max_tokens=8 消息"""
+def test(profile_id=None):
+    """连接测试：发 1 条 max_tokens=8 消息；带 profile_id 时按档案测试（不查全局开关）"""
     t0 = time.time()
-    cfg = get_cfg()
+    if profile_id:
+        try:
+            cfg = profile_cfg(int(profile_id))
+        except (LLMError, ValueError, TypeError) as ex:
+            return {"ok": False, "latency_ms": int((time.time() - t0) * 1000),
+                    "model": "", "error": str(ex)}
+    else:
+        cfg = get_cfg()
     try:
-        if not cfg.get("enabled"):
+        if not profile_id and not cfg.get("enabled"):
             raise LLMError("LLM 未启用")
         _check_sensitive(cfg)
         _breaker_before_call()
