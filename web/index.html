@@ -7,6 +7,7 @@
 <title>告警研判平台</title>
 <script src="./vendor/vue.global.prod.js"></script>
 <script src="./vendor/echarts.min.js"></script>
+<script src="./sieve-funnel.js"></script>
 <!-- vendor 离线兜底：本地文件缺失时回退 CDN
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script> -->
@@ -307,6 +308,31 @@ button.prefill:hover{color:var(--prefill-ink)}
 .pbar-inline{display:inline-block;width:120px;height:6px;border-radius:3px;overflow:hidden;background:var(--track)}
 .ai-sumbar.merge{background:var(--merge-bg);border-color:var(--merge-line)}
 .ai-sumbar.merge b{color:var(--merge-ink)}
+/* ---- P7 降噪筛仪表盘侧栏（指挥舱对比面板）：局部 --sp-* 暗色令牌仅作用于本组件，
+   不影响页面主令牌；severity 暗底提亮变体与 screen.html 同源（P0/P1/P2 语义不变） ---- */
+.events-layout{display:flex;gap:12px;align-items:flex-start;
+  --sp-bg:#0F1826;--sp-line:#26334B;--sp-ink:#E7EEF9;--sp-sub:#8FA3C2;
+  --sp-accent:#66A3FF;--sp-p0:#E5484D;--sp-p1:#E8913A;--sp-p2:#2AB3A6}
+.events-main{flex:1;min-width:0}
+.sieve-side{width:300px;flex:none;position:sticky;top:64px;
+  background:var(--sp-bg);border:1px solid var(--sp-line);border-radius:var(--r-10);
+  padding:12px 14px;color:var(--sp-ink);box-shadow:var(--shadow-card)}
+.sieve-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:var(--sp-accent)}
+.sieve-head b{font-size:var(--fs-13);letter-spacing:.5px;flex:1;color:var(--sp-ink)}
+.sieve-toggle{background:transparent;border:1px solid var(--sp-line);color:var(--sp-sub);
+  border-radius:var(--r-6);width:24px;height:24px;line-height:1;cursor:pointer;font-size:var(--fs-14);padding:0;flex:none}
+.sieve-toggle:hover{color:var(--sp-ink);border-color:var(--sp-sub)}
+.sieve-canvas{display:block;width:100%;height:380px}
+.sieve-caps{display:flex;gap:8px;justify-content:center;margin-top:6px;flex-wrap:wrap}
+.sieve-cap{font-size:var(--fs-12);font-weight:600;font-family:Consolas,monospace;border:1px solid;border-radius:999px;padding:2px 12px}
+.sieve-cap.p0{color:var(--sp-p0);border-color:var(--sp-p0);background:color-mix(in srgb,var(--sp-p0) 14%,transparent)}
+.sieve-cap.p1{color:var(--sp-p1);border-color:var(--sp-p1);background:color-mix(in srgb,var(--sp-p1) 14%,transparent)}
+.sieve-cap.p2{color:var(--sp-p2);border-color:var(--sp-p2);background:color-mix(in srgb,var(--sp-p2) 14%,transparent)}
+.sieve-note{font-size:var(--fs-11);color:var(--sp-sub);margin-top:8px;line-height:1.6}
+.sieve-expand{flex:none;writing-mode:vertical-rl;letter-spacing:3px;
+  background:var(--sp-bg, #0F1826);border:1px solid var(--sp-line, #26334B);color:var(--sp-sub, #8FA3C2);
+  border-radius:var(--r-8);padding:12px 5px;font-size:var(--fs-12);cursor:pointer;position:sticky;top:64px}
+.sieve-expand:hover{color:#E7EEF9;border-color:#8FA3C2}
 /* ---- 动效守卫：偏好减少动态时全部动画/过渡立即到位 ---- */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}
@@ -562,6 +588,9 @@ button.prefill:hover{color:var(--prefill-ink)}
 
 <!-- ============ 事件看板 ============ -->
 <section v-if="tab==='events'">
+  <!-- P7 两栏：左=现有看板主区，右=降噪筛仪表盘侧栏（品牌「筛」母题动效，可收起记忆） -->
+  <div class="events-layout">
+  <div class="events-main">
   <div class="card">
     <div class="ai-sumbar merge" v-if="mergeMode" >
       <b>合并查看</b>
@@ -768,6 +797,29 @@ button.prefill:hover{color:var(--prefill-ink)}
         <span v-else class="sub">无同源关联事件</span></dd>
     </dl>
   </div>
+  </div><!-- /events-main -->
+  <!-- 降噪筛 · 实时流水线侧栏：粒子流量比=真实降噪比例，闸门数字绑定 st/aiEffect 真实统计 -->
+  <aside class="sieve-side" v-show="sieveOpen" aria-label="降噪筛实时流水线面板">
+    <div class="sieve-head">
+      <svg width="18" height="18" viewBox="0 0 26 26" aria-hidden="true" focusable="false">
+        <path d="M3.5 4 H22.5 L19.8 8.2 H6.2 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M6.5 10 H19.5 L16.5 16 H9.5 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M10.8 18.5 H15.2 L13.4 22 H12.6 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M13 10.4 L15.6 13 L13 15.6 L10.4 13 Z" fill="currentColor"/>
+      </svg>
+      <b>降噪筛 · 实时流水线</b>
+      <button type="button" class="sieve-toggle" @click="toggleSieve" title="收起降噪筛面板（选择已记忆）" aria-label="收起降噪筛面板">»</button>
+    </div>
+    <canvas ref="sieveCanvas" class="sieve-canvas" aria-hidden="true"></canvas>
+    <div class="sieve-caps">
+      <span class="sieve-cap p0">P0 {{fmt(prioN('P0'))}}</span>
+      <span class="sieve-cap p1">P1 {{fmt(prioN('P1'))}}</span>
+      <span class="sieve-cap p2">P2 {{fmt(prioN('P2'))}}</span>
+    </div>
+    <p class="sieve-note">闸门数字为当前批次真实统计：L1 聚合去重 · L2 白名单（AI 误报自动滤除）· L4 AI 研判确证待复核。粒子流量比 = 真实降噪比例，P0 幸存者红色高亮。</p>
+  </aside>
+  <button v-if="!sieveOpen" type="button" class="sieve-expand" @click="toggleSieve" title="展开降噪筛面板" aria-label="展开降噪筛面板">‹ 降噪筛</button>
+  </div><!-- /events-layout -->
 </section>
 
 <!-- ============ 研判模式 ============ -->
@@ -1311,7 +1363,7 @@ button.prefill:hover{color:var(--prefill-ink)}
 </div>
 
 <script>
-const {createApp,ref,reactive,computed,nextTick,onMounted} = Vue;
+const {createApp,ref,reactive,computed,nextTick,watch,onMounted} = Vue;
 const PRIOS={P0:'高危',P1:'中危',P2:'低危'};
 /* severity 展示映射：后端存储口径 1=最高(critical) 2=中(medium) 3=低(low)（见后端 BUILTIN_SEV_MAP），字符串值小写原样 */
 function sevOf(s){const v=String(s==null?'':s).toLowerCase();return {'1':'critical','2':'medium','3':'low'}[v]||v||'—';}
@@ -1405,6 +1457,7 @@ setup(){
 
   /* ---------- 总览 ---------- */
   const st=reactive({summary:{},by_priority:[],by_rule:[],by_hour:[],top_src:[],trend:[]});
+  let stBatch=null; /* P7：记录 st 已加载的批次，事件看板侧栏用它判断是否需补拉当前批次 stats */
   const statFlip=ref(false);
   const ovLoading=ref(false); const ovErr=ref(''); const stLoaded=ref(false);
   const chPie=ref(null),chRule=ref(null),chHour=ref(null),chSrc=ref(null),chTrend=ref(null);
@@ -1485,6 +1538,7 @@ setup(){
     try{
       const d=await api('/stats/'+batchId.value);
       Object.assign(st,d);
+      stBatch=batchId.value;
       stLoaded.value=true;
       loadAiEffect(); loadLlmCfg();
       await nextTick();
@@ -1670,9 +1724,44 @@ setup(){
     if(!batchId.value)return;
     try{Object.assign(aiEffect,await api('/llm/effect?batch_id='+batchId.value));}catch(e){}
   }
+  /* ---------- P7 降噪筛仪表盘侧栏（品牌「筛」母题动效） ----------
+     数据全部来自 st（/stats：n_raw/n_events/dedup_total/by_priority）与 aiEffect（/llm/effect），无假数。
+     渲染逻辑在共用 sieve-funnel.js（screen.html 大屏同源）；本页只负责挂载、数据推送与收起记忆。 */
+  const sieveCanvas=ref(null);
+  const sieveOpen=ref(localStorage.getItem('arpt.sieve')!=='0');
+  let sieve=null;
+  function prioN(p){const r=(st.by_priority||[]).find(x=>x.priority===p);return r?r.n:0;}
+  function sieveData(){
+    const s=st.summary;
+    return {nRaw:s.n_raw||0,nEvents:s.n_events||0,dedup:s.dedup_total||0,
+      autoFp:aiEffect.auto_fp||0,threat:aiEffect.ai_threat_pending||0,
+      p0:prioN('P0'),p1:prioN('P1'),p2:prioN('P2')};
+  }
+  function sievePalette(){ /* 从 .events-layout 局部 --sp-* 令牌读取，JS 无色值字面量 */
+    const cs=getComputedStyle(sieveCanvas.value.closest('.events-layout')||sieveCanvas.value);
+    const g=n=>cs.getPropertyValue(n).trim();
+    return {bg:g('--sp-bg'),line:g('--sp-line'),ink:g('--sp-ink'),sub:g('--sp-sub'),
+      accent:g('--sp-accent'),p0:g('--sp-p0'),p1:g('--sp-p1'),p2:g('--sp-p2')};
+  }
+  function toggleSieve(){
+    sieveOpen.value=!sieveOpen.value;
+    localStorage.setItem('arpt.sieve',sieveOpen.value?'1':'0');
+  }
+  /* 挂载时机：进入事件看板/展开侧栏/切换批次。批次切换若 stats 还是旧批次则补拉（闸门数字与当前批次同口径） */
+  watch([tab,sieveOpen,batchId],async()=>{
+    if(tab.value!=='events'||!sieveOpen.value)return;
+    if(stBatch!==batchId.value)await loadStats();
+    await nextTick();
+    if(!sieveCanvas.value)return;
+    if(!sieve||sieve.el!==sieveCanvas.value){
+      if(sieve)sieve.destroy();
+      sieve=initSieve(sieveCanvas.value,{palette:sievePalette()});
+    }
+    sieve.update(sieveData());
+  },{flush:'post'});
+  watch(sieveData,d=>{if(sieve&&sieve.el===sieveCanvas.value)sieve.update(d);});
   /* v1.5：批量 AI 研判触发（v1.4 只有接口没入口——效果为 0 的根因） */
-  const aiBatchBusy=ref(false); const aiBatchJob=ref(null); let aiBatchTimer=null;
-  async function llmBatchRun(scope){
+  const aiBatchBusy=ref(false); const aiBatchJob=ref(null); let aiBatchTimer=null;  async function llmBatchRun(scope){
     if(aiBatchBusy.value){toast('已有批量任务在跑，等它完成','warn');return;}
     aiBatchBusy.value=true;
     try{
@@ -2533,6 +2622,7 @@ setup(){
     evExpanded,toggleEvExpand,
     judge,doUndo,undoAvail,
     llmTag,srcFold,aiEffect,loadAiEffect,aiStateBadge,ovLoading,ovErr,stLoaded,evLoading,evErr,
+    sieveCanvas,sieveOpen,toggleSieve,prioN,
     chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
     triLlmTag,triPrefill,triLlmStage,triLlmExercise,
     triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,tcardBox,

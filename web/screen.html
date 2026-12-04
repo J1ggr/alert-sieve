@@ -7,6 +7,7 @@
 <title>告警研判平台 · 安全运营大屏</title>
 <script src="./vendor/vue.global.prod.js"></script>
 <script src="./vendor/echarts.min.js"></script>
+<script src="./sieve-funnel.js"></script>
 <!-- vendor 离线兜底：本地文件缺失时回退 CDN
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script> -->
@@ -98,6 +99,10 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 .airow .lb{font-size:14px;color:var(--sub);white-space:nowrap}
 .airow .nm{font-size:30px;font-weight:800;font-family:Consolas,monospace;line-height:1.15}
 .tag{display:inline-block;padding:1px 10px;border-radius:10px;font-size:16px;font-weight:600;color:#fff}
+/* ---- P7：降噪筛面板（品牌筛母题动效，与 index.html 事件看板侧栏共用 sieve-funnel.js） ---- */
+.sieve-cv{display:block;width:100%;flex:1;min-height:0}
+.sieve-caps{display:flex;gap:10px;justify-content:center;flex:none;padding-top:6px}
+.sieve-caps .cap{font-size:16px;font-weight:600;font-family:Consolas,monospace;border:1px solid;border-radius:12px;padding:1px 14px}
 /* ---- 动效守卫：偏好减少动态时停止播报滚动/断线闪烁（静态替代：首屏列表直接可见），翻牌即时到位 ---- */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
@@ -128,9 +133,15 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
   <div class="main">
     <!-- 左列 -->
     <div class="col">
-      <div class="panel" style="flex:none;height:210px">
-        <h4>降噪漏斗<small>原始 → 聚合 → 保留 → P0/P1</small></h4>
-        <div class="chart" ref="chFunnel"></div>
+      <!-- P7：降噪筛升级为动效漏斗面板（原 ECharts 降噪漏斗同数据口径，高度 210→318 容纳四道闸门） -->
+      <div class="panel" style="flex:none;height:318px">
+        <h4>降噪筛 · 实时流水线<small>聚合 → 白名单 → 攻击链 → AI 研判</small></h4>
+        <canvas id="sieveCanvas" class="sieve-cv" aria-hidden="true"></canvas>
+        <div class="sieve-caps">
+          <span class="cap" style="color:var(--p0);border-color:var(--p0)">P0 {{fmtNum(sieveCaps.p0)}}</span>
+          <span class="cap" style="color:var(--p1);border-color:var(--p1)">P1 {{fmtNum(sieveCaps.p1)}}</span>
+          <span class="cap" style="color:var(--p2);border-color:var(--p2)">P2 {{fmtNum(sieveCaps.p2)}}</span>
+        </div>
       </div>
       <div class="bignums">
         <div class="bn" style="--c:var(--blue)" :class="{flip:flips.raw}"><div class="lb">原始告警</div><div class="nm">{{fmtBig(summary.n_raw)}}</div></div>
@@ -267,6 +278,24 @@ setup(){
   const fmtBig=n=>{n=n||0;return n>=10000?((n/10000).toFixed(1).replace(/\.0$/,'')+'万'):n.toLocaleString('en-US');};
   const fmtC=n=>n>=10000?((n/10000).toFixed(1)+'万'):String(n);
   let charts={};
+  /* ---- P7：降噪筛漏斗（与 index.html 事件看板侧栏共用 sieve-funnel.js；暗色令牌来自本页 :root） ---- */
+  const sieveCaps=reactive({p0:0,p1:0,p2:0});
+  let sieve=null;
+  function updateSieve(d){
+    const s=d.summary||{},ai=d.ai_effect||{};
+    const p2=Math.max(0,(s.n_events||0)-(s.p0||0)-(s.p1||0)); /* 大屏无 by_priority，P2 由聚合事件口径精确导出 */
+    sieveCaps.p0=s.p0||0;sieveCaps.p1=s.p1||0;sieveCaps.p2=p2;
+    if(!sieve){
+      const cvEl=document.getElementById('sieveCanvas');
+      if(cvEl&&globalThis.initSieve){
+        sieve=initSieve(cvEl,{palette:{bg:cv('--panel2'),line:cv('--line'),ink:cv('--ink'),sub:cv('--sub'),
+          accent:cv('--blue'),p0:cv('--p0'),p1:cv('--p1'),p2:cv('--p2')}});
+      }
+    }
+    if(sieve)sieve.update({nRaw:s.n_raw||0,nEvents:s.n_events||0,dedup:s.dedup_total||0,
+      autoFp:ai.auto_fp||0,threat:ai.ai_threat_pending||0,
+      p0:s.p0||0,p1:s.p1||0,p2:p2});
+  }
   function mk(name,opt){const el=refs[name];if(!el)return;
     if(!charts[name])charts[name]=echarts.init(el,null,{renderer:'canvas'});
     charts[name].clear();charts[name].setOption(opt);}
@@ -285,7 +314,8 @@ setup(){
   /* ---- 渲染 ---- */
   const refs={};
   function grabReal(){
-    const map={chFunnel:0,chKeep:1,chStack:2,chSrc:3,chDst:4,chHeat:5,chGauge:6,chTrend:7};
+    /* P7：chFunnel ECharts 面板已升级为降噪筛 canvas（不在 .chart 集合），索引顺延 */
+    const map={chKeep:0,chStack:1,chSrc:2,chDst:3,chHeat:4,chGauge:5,chTrend:6};
     const els=document.querySelectorAll('.chart');
     for(const[k,i]of Object.entries(map))refs[k]=els[i];
   }
@@ -341,12 +371,8 @@ setup(){
       const v=[d.summary&&d.summary.n_raw,d.summary&&d.summary.n_events,d.summary&&d.summary.p0][i];
       if(v!=null){flips[k]=false;requestAnimationFrame(()=>flips[k]=true);setTimeout(()=>flips[k]=false,600);}
     });
-    // 漏斗
-    const fu=d.funnel||[];
-    mk('chFunnel',{tooltip:{},series:[{type:'funnel',left:14,right:14,top:22,bottom:4,minSize:'20%',sort:'descending',gap:3,
-      /* 标签内嵌：外置标签在 430px 面板里溢出到漏斗右侧重叠 */
-      label:{position:'inside',color:INK.ink,fontSize:14,formatter:p=>p.name+' '+fmtC(p.value)},
-      data:fu.map(x=>({name:x.stage,value:x.v}))}]});
+    // P7：降噪筛漏斗（真实数据：summary.dedup_total / ai_effect / p0-p1，P2=聚合事件−P0−P1）
+    updateSieve(d);
     // 保留率环
     const kr=(d.summary&&d.summary.keep_rate)||0;
     mk('chKeep',{series:[{type:'gauge',startAngle:210,endAngle:-30,min:0,max:100,center:['50%','56%'],radius:'92%',
@@ -416,8 +442,8 @@ setup(){
       addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
     },60);
   });
-  onUnmounted(()=>{clearInterval(clockTimer);clearInterval(pollTimer);clearInterval(rotTimer);});
-  return {stageStyle,clock,dateStr,weekStr,batch,summary,workflow,aiEff,intr,p0Scroll,p0ScrollDbl:computed(()=>{const a=p0Scroll.value;return a.length?[...a,...a]:a;}),
+  onUnmounted(()=>{clearInterval(clockTimer);clearInterval(pollTimer);clearInterval(rotTimer);if(sieve)sieve.destroy();});
+  return {stageStyle,clock,dateStr,weekStr,batch,summary,workflow,aiEff,intr,sieveCaps,p0Scroll,p0ScrollDbl:computed(()=>{const a=p0Scroll.value;return a.length?[...a,...a]:a;}),
     offline,lastOk,flips,fmtNum,fmtBig,fmtC,rotateSec,rotIdx,rotViews,midTitle,
     chFunnel:null};
 }
