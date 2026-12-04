@@ -299,6 +299,18 @@ button.prefill:hover{color:var(--prefill-ink)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}
 }
+/* ---- AI 状态三态（全站统一）：①未跑=中性灰 ②降级(LLM未启用/断路器)=警示橙+⚠ ③失败=错误红+✘ ---- */
+.ai-state{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:var(--r-6);font-size:var(--fs-12);font-weight:600}
+.ai-state.ai-notrun{background:var(--done-soft);color:var(--done);border:1px solid var(--done-line)}
+.ai-state.ai-degraded{background:var(--p1-soft);color:var(--p1);border:1px solid var(--p1)}
+.ai-state.ai-failed{background:var(--p0-soft);color:var(--p0);border:1px solid var(--p0)}
+.ai-state.ai-ok{background:transparent;color:var(--ok);border:1px solid var(--ok)}
+/* ---- 加载/错误统一组件 ---- */
+.spinner{display:inline-block;width:16px;height:16px;border:2px solid var(--track);border-top-color:var(--brand);border-radius:var(--r-round);animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loadbar{display:flex;align-items:center;gap:10px;color:var(--sub);font-size:var(--fs-13);padding:14px 4px}
+.errbar{background:var(--p0-soft);border:1px solid var(--p0);color:var(--p0);padding:10px 14px;border-radius:var(--r-8);margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:var(--fs-13);font-weight:600}
+.errbar button{padding:2px 10px;font-size:var(--fs-12)}
 </style>
 </head>
 <body>
@@ -331,6 +343,8 @@ button.prefill:hover{color:var(--prefill-ink)}
       <button class="primary" @click="go('import')">下一步：去导入中心导入告警 CSV</button></div></div>
   </template>
   <template v-else>
+    <div class="errbar" v-if="ovErr">⚠ 总览数据加载失败：{{ovErr}}<button @click="loadStats">重试</button></div>
+    <div class="loadbar" v-if="ovLoading&&!stLoaded"><span class="spinner"></span>正在加载批次统计…（骨架占位，数据到达后渲染图表）</div>
     <div class="row" style="margin-bottom:16px">
       <div class="stat c-raw"><div class="label"><i class="dot"></i>原始告警</div><div class="num" :class="{flip:statFlip}">{{fmt(st.summary.n_raw)}}</div></div>
       <div class="stat c-p2"><div class="label"><i class="dot"></i>聚合事件</div><div class="num" :class="{flip:statFlip}">{{fmt(st.summary.n_events)}}</div></div>
@@ -529,6 +543,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <span class="sub">· 处置/研判回写各自批次 · 统计图表仍按单批次（在总览切换）</span>
       <button style="margin-left:auto" @click="exitMerge">退出合并</button>
     </div>
+    <div class="errbar" v-if="evErr">⚠ 事件列表加载失败：{{evErr}}<button @click="loadEvents">重试</button></div>
     <div class="filterbar">
       <label>优先级</label><select v-model="evFilter.priority" style="width:100px"><option value="">全部</option><option>P0</option><option>P1</option><option>P2</option></select>
       <label>处置状态</label><select v-model="evFilter.verdict" style="width:130px"><option value="">全部</option><option value="unhandled">未处置</option><option value="confirmed">已确认</option><option value="false_positive">误报</option></select>
@@ -587,8 +602,8 @@ button.prefill:hover{color:var(--prefill-ink)}
                 :d="evAiData[e.id]"
                 @judge="v=>aiJudgeRow(e,v)" @undo="doUndo(e.id)"
                 @open-related="openDrawerById" @open-full="openFullDetail(e)"></ev-detail-body>
-              <div v-else class="sub" style="padding:4px 0">
-                该事件尚未 AI 研判——勾选本行后点上方「🤖 AI 研判已选」，或在研判模式进卡预审。
+              <div v-else style="padding:4px 0">
+                <span class="ai-state" :class="aiStateBadge().cls">{{aiStateBadge().icon}} {{aiStateBadge().text}}</span>
               </div>
               <!-- 载荷与原始数据 -->
               <div style="border-top:1px dashed var(--line);margin-top:10px;padding-top:10px">
@@ -623,7 +638,8 @@ button.prefill:hover{color:var(--prefill-ink)}
       <span class="sub">页</span>
     </div>
     <div v-if="events.length && evTotal && evTotal<=evPageSize" class="sub mt10">共 {{fmt(evTotal)}} 条</div>
-    <div v-if="!events.length" class="empty">
+    <div class="loadbar" v-if="evLoading&&!events.length"><span class="spinner"></span>正在加载事件列表…</div>
+    <div v-if="!events.length&&!evLoading" class="empty">
       <div class="big">🗂️</div>
       <template v-if="evHasFilter">
         <p>筛选无结果：当前筛选条件下没有匹配的事件</p>
@@ -686,7 +702,7 @@ button.prefill:hover{color:var(--prefill-ink)}
         </div>
         <p class="sub mt6">判定时间 {{evSel.llm_judged_at}}<span v-if="evSel.llm_prompt_version"> · prompt v{{evSel.llm_prompt_version}}</span></p>
       </template>
-      <p class="sub mt6" v-else>该事件尚未 AI 研判（可在列表勾选后批量研判，或在研判模式进卡预审）</p>
+      <p class="sub mt6" v-else><span class="ai-state" :class="aiStateBadge().cls">{{aiStateBadge().icon}} {{aiStateBadge().text}}</span></p>
     </div>
     <dl class="detail-grid">
       <dt>时间</dt><dd class="mono">{{evSel.time}}</dd>
@@ -787,7 +803,13 @@ button.prefill:hover{color:var(--prefill-ink)}
             <span class="tag plain mono" v-for="r in triLlmRes.evidence_refs" :key="r">{{r}}</span>
           </div>
         </div>
-        <div v-else class="sub mt10">尚未 AI 预审。<button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'🤖 AI 预审'}}</button></div>
+        <div v-if="triPreFail" class="ai-state ai-failed" style="margin-top:8px;align-items:flex-start">
+          <span>✘ AI 预审失败：{{triPreFail}}——可点「重新预审」重试；连续失败时模型可能已降级（见运营中心断路器状态）</span>
+        </div>
+        <div v-else class="mt10" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="ai-state" :class="aiStateBadge().cls">{{aiStateBadge().icon}} {{aiStateBadge().text}}</span>
+          <button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'🤖 AI 预审'}}</button>
+        </div>
         <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
           <button class="primary" :class="{prefill:triPrefill}" @click="triJudge('confirmed')">{{triPrefill?'确认威胁（AI 建议，待确认）':'确认威胁'}} <span class="kbd">E</span></button>
           <button @click="triJudge('false_positive')">标记误报 <span class="kbd">F</span></button>
@@ -841,7 +863,9 @@ button.prefill:hover{color:var(--prefill-ink)}
       <label>源IP</label><input type="text" v-model="alFilter.srcIp" style="width:130px">
       <label>目的IP</label><input type="text" v-model="alFilter.destIp" style="width:130px">
       <label>端口</label><input type="text" v-model="alFilter.port" style="width:80px">
-      <label>severity</label><select v-model="alFilter.severity" style="width:100px"><option value="">全部</option><option v-for="s in ['critical','high','medium','low']" :key="s">{{s}}</option></select>
+      <!-- severity 筛选：后端 /api/alerts 对存储值 "1"/"2"/"3" 精确匹配（main.py BUILTIN_SEV_MAP 归一化），
+           此处前端做 label→存储值映射（原直传 critical/high/medium/low 导致恒空结果），不改 API 契约 -->
+      <label>severity</label><select v-model="alFilter.severity" style="width:150px" @change="alGo(1)"><option value="">全部</option><option value="1">critical（高 · 存储 1）</option><option value="2">medium（中 · 存储 2）</option><option value="3">low（低 · 存储 3）</option></select>
       <input type="search" v-model="alFilter.q" placeholder="全文搜索" style="width:180px" @keyup.enter="alGo(1)">
       <button class="primary" @click="alGo(1)">查询</button>
     </div>
@@ -1046,7 +1070,10 @@ button.prefill:hover{color:var(--prefill-ink)}
     <div v-else class="empty"><p>暂无模板</p><p class="sub">可在导入中心预览后从"未命中 → 新建模板"创建，或直接新建</p></div>
   </div>
   <div class="card" v-if="opsSub==='llm'">
-    <h3>LLM 智能研判配置（多模型档案） <span class="sub" v-if="llmCfg.broken" style="color:var(--p0)">⚠ 断路器已打开（降级纯规则模式）</span><span class="sub" v-else-if="llmCfg.enabled">✔ 已启用</span><span class="sub" v-else style="color:var(--p1)">✘ 全局未启用（关闭则全量走规则引擎）</span></h3>
+    <h3>LLM 智能研判配置（多模型档案）
+      <span class="ai-state ai-failed" v-if="llmCfg.broken" style="margin-left:8px">⚠ 断路器已打开——降级纯规则模式</span>
+      <span class="ai-state ai-ok" v-else-if="llmCfg.enabled" style="margin-left:8px">✔ 已启用</span>
+      <span class="ai-state ai-degraded" v-else style="margin-left:8px">✘ 全局未启用（关闭则全量走规则引擎）</span></h3>
     <div class="filterbar" style="margin-bottom:10px">
       <label class="sw"><input type="checkbox" v-model="llmCfg.enabled" @change="llmToggleEnabled"> 全局启用 LLM 研判</label>
       <span style="flex:1"></span>
@@ -1348,6 +1375,7 @@ setup(){
   /* ---------- 总览 ---------- */
   const st=reactive({summary:{},by_priority:[],by_rule:[],by_hour:[],top_src:[],trend:[]});
   const statFlip=ref(false);
+  const ovLoading=ref(false); const ovErr=ref(''); const stLoaded=ref(false);
   const chPie=ref(null),chRule=ref(null),chHour=ref(null),chSrc=ref(null),chTrend=ref(null);
   const chartRefs={chPie,chRule,chHour,chSrc,chTrend};
   const charts={};
@@ -1422,14 +1450,17 @@ setup(){
   }
   async function loadStats(){
     if(!batchId.value)return;
+    ovLoading.value=true; ovErr.value='';
     try{
       const d=await api('/stats/'+batchId.value);
       Object.assign(st,d);
+      stLoaded.value=true;
       loadAiEffect(); loadLlmCfg();
       await nextTick();
       statFlip.value=true;
       renderCharts();
-    }catch(e){toast(e.message,'err');}
+    }catch(e){ovErr.value=e.message;toast(e.message,'err');}
+    ovLoading.value=false;
   }
   function drillPriority(p){evFilter.priority=p;evFilter.verdict='';go('events');loadEvents();}
 
@@ -1581,6 +1612,7 @@ setup(){
   /* ---------- 事件看板 ---------- */
   const evFilter=reactive({priority:'',verdict:'',src:'',ai_suggestion:'',q:''});
   const events=ref([]); const evSel=ref(null);
+  const evLoading=ref(false); const evErr=ref('');
   /* 空态区分：有筛选条件时"筛选无结果"（给清除入口），否则"批次无数据"（引导导入） */
   const evHasFilter=computed(()=>!!(evFilter.priority||evFilter.verdict||evFilter.src||evFilter.ai_suggestion||evFilter.q));
   function clearEvFilter(){Object.assign(evFilter,{priority:'',verdict:'',src:'',ai_suggestion:'',q:''});evGo(1);}
@@ -1668,6 +1700,7 @@ setup(){
 
   async function loadEvents(){
     if(!batchId.value && !mergeMode.value)return;
+    evLoading.value=true; evErr.value='';
     try{
       const p=new URLSearchParams({limit:evPageSize,offset:(evPage.value-1)*evPageSize});
       if(mergeMode.value && mergeIds.value.length){
@@ -1686,7 +1719,8 @@ setup(){
       if(d.batch_names && Object.keys(d.batch_names).length)mergeNames.value=d.batch_names;
       events.value=rows;
       loadAiEffect();
-    }catch(e){toast(e.message,'err');}
+    }catch(e){evErr.value=e.message;toast(e.message,'err');}
+    evLoading.value=false;
   }
   function evGo(n){evPage.value=Math.min(Math.max(1,n),evPages.value);loadEvents();}
   async function openEvent(e){openEventById(e.id);}
@@ -1840,23 +1874,24 @@ setup(){
     loadTriLlm(c.id);
   }
   /* ---------- 三期：AI 预审（localStorage per 事件常驻） ---------- */
-  const triLlmRes=ref(null); const triPreBusy=ref(false);
+  const triLlmRes=ref(null); const triPreBusy=ref(false); const triPreFail=ref('');
   const triLlmKey=id=>'arpt.llm.judge.'+id;
   function loadTriLlm(id){
     const s=localStorage.getItem(triLlmKey(id));
     triLlmRes.value=s?JSON.parse(s):null;
+    triPreFail.value='';
     /* v1.4：进卡自动预审 —— llm enabled 且无缓存时自动调 judge（有缓存直接复用） */
     if(!s&&llmCfg.enabled&&!triPreBusy.value)triPrejudge();
   }
   async function triPrejudge(){
     const c=triCard.value; if(!c||triPreBusy.value)return;
-    triPreBusy.value=true;
+    triPreBusy.value=true; triPreFail.value='';
     try{
       const r=await api('/llm/judge/'+c.id,{method:'POST'});
       triLlmRes.value=r;
       localStorage.setItem(triLlmKey(c.id),JSON.stringify(r));
       toast('#'+c.id+' AI 预审完成'+(r.cached?'（缓存命中）':'')+'：'+(r.verdict||'待复核')+' '+r.confidence+'%','ok');
-    }catch(e){toast('AI 预审失败：'+e.message,'err');}
+    }catch(e){triPreFail.value=e.message;toast('AI 预审失败：'+e.message,'err');}
     triPreBusy.value=false;
   }
   function triAdopt(){
@@ -1956,6 +1991,14 @@ setup(){
   /* ---------- 三期：LLM 配置卡 ---------- */
   const llmCfg=reactive({enabled:false,provider:'openai_compat',base_url:'',model:'',max_concurrency:4,sensitive_only_local:false,proxy:'',has_key:false,broken:false});
   const llmTest=ref(null); const llmBusy=ref(false);
+  /* ---------- AI 状态三态（全站统一 badge，展开行/详情卡/研判卡/LLM 配置页同款） ----------
+     ① ai-notrun 尚未 AI 研判（中性灰）② ai-degraded LLM 未启用/断路器打开（警示橙+⚠）
+     ③ ai-failed 研判失败（错误红，研判卡预审失败条）——三态 visibly 不同，避免"全是暂无数据" */
+  function aiStateBadge(){
+    if(llmCfg.broken)return{cls:'ai-failed',icon:'⚠',text:'LLM 断路器已打开——降级纯规则模式，AI 研判暂不可用（去运营中心排查模型连接后重置）'};
+    if(!llmCfg.enabled)return{cls:'ai-degraded',icon:'⚠',text:'LLM 未启用——全量走规则引擎，AI 研判不可用（去运营中心配置并开启后再试）'};
+    return{cls:'ai-notrun',icon:'ℹ',text:'该事件尚未 AI 研判——勾选本行后点「🤖 AI 研判已选」，或在研判模式进卡预审'};
+  }
   async function loadLlmCfg(){
     try{const c=await api('/llm/config');Object.assign(llmCfg,c);}
     catch(e){toast('LLM 配置读取失败：'+e.message,'err');}
@@ -2418,7 +2461,7 @@ setup(){
     evFilter,events,evSel,loadEvents,openEvent,openEventById,prioClass,verdictText,verdictClass,prioColor,
     evExpanded,toggleEvExpand,
     judge,doUndo,undoAvail,
-    llmTag,srcFold,aiEffect,loadAiEffect,
+    llmTag,srcFold,aiEffect,loadAiEffect,aiStateBadge,ovLoading,ovErr,stLoaded,evLoading,evErr,
     chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
     triLlmTag,triPrefill,triLlmStage,triLlmExercise,
     triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,
@@ -2427,7 +2470,7 @@ setup(){
     llmCfg,llmTest,llmBusy,loadLlmCfg,loadLlmProfiles,llmProfiles,llmProf,profModal,profBusy,profSaveMsg,profNew,profEdit,profSave,profActivate,profDeleteAsk,profTest,llmToggleEnabled,thinkingText,
     promptEd,promptBusy,regressRes,loadPrompt,savePrompt,runPromptRegress,
     iocs,loadIocs,delBatch,delBatchSure,delBusy,delBatchAsk,delBatchDo,
-    triLlmRes,triPreBusy,triPrejudge,triAdopt,triWfNext,
+    triLlmRes,triPreBusy,triPreFail,triPrejudge,triAdopt,triWfNext,
     openScreen,templates,impTemplateId,tplModal,tplForm,tplNew,tplEdit,tplSave,tplDelete,tplName,tplCols,tplVm,
     tplFromPreview,useMatchedTemplate,renameVmKey,aiBusy,tplAiDraft,
     intr,intrOpen,loadInternal,intrToggle,intrSub,intrSubs,assetToken,assetCols,assetRowsN,assetBusy,assetDraft,assetOnFile,assetAiDraft,assetApply,
