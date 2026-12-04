@@ -200,7 +200,10 @@ a.btn:hover{border-color:var(--brand);color:var(--brand)}
 .addrcell{white-space:nowrap;overflow:hidden}
 .tag,.sub,.mono,.rulename,.explain .formula{overflow-wrap:anywhere}
 /* ---- 事件看板行内折叠展开 ---- */
-td.expcell{cursor:pointer;text-align:center;user-select:none}
+/* P5.5 行展开键盘化：裸 td 不可聚焦 → td 内包真按钮（重置默认样式，视觉仍为 ▸ 箭头），Enter/Space 可开合 */
+td.expcell{text-align:center;user-select:none}
+.expbtn{border:none;background:transparent;padding:2px 10px;cursor:pointer;border-radius:var(--r-4);line-height:1}
+.expbtn:hover{background:var(--surface-hover)}
 .exparr{display:inline-block;transition:transform .18s;color:var(--brand);font-size:var(--fs-15);font-weight:700}
 .exparr.open{transform:rotate(90deg)}
 tr.expandrow>td{background:var(--surface-raise);padding:12px 16px;border-left:3px solid var(--brand)}
@@ -318,8 +321,9 @@ button.prefill:hover{color:var(--prefill-ink)}
 <header>
   <h1>告警研判平台</h1>
   <nav>
-    <a v-for="t in tabs" :key="t.id" :class="{on:tab===t.id}" @click="go(t.id)">{{t.name}}<span class="kbdhint" v-if="t.hint">{{t.hint}}</span></a>
-    <a @click="openScreen" title="新窗口打开安全运营大屏">大屏 ⧉</a>
+    <!-- P5.5：页签可键盘到达（原 a 无 href 不进 Tab 序），Enter 激活后焦点显式移入新 section -->
+    <a v-for="t in tabs" :key="t.id" :class="{on:tab===t.id}" tabindex="0" @click="go(t.id)" @keydown.enter="go(t.id)">{{t.name}}<span class="kbdhint" v-if="t.hint">{{t.hint}}</span></a>
+    <a tabindex="0" @click="openScreen" @keydown.enter="openScreen" title="新窗口打开安全运营大屏">大屏 ⧉</a>
   </nav>
   <select v-if="batches.length" v-model="batchId" @change="onBatchChange" style="max-width:220px" title="当前批次">
     <option v-for="b in batches" :key="b.id" :value="b.id">#{{b.id}} {{b.name}}</option>
@@ -580,8 +584,11 @@ button.prefill:hover{color:var(--prefill-ink)}
       <tbody><template v-for="e in events" :key="e.id">
         <tr class="rowclick" @click="openEvent(e)">
           <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
-          <td class="expcell" @click.stop="toggleEvExpand(e)" :title="evExpanded[e.id]?'点击折叠':'点击展开载荷与原始数据'">
-            <span class="exparr" :class="{open:evExpanded[e.id]}">▸</span>
+          <td class="expcell">
+            <button type="button" class="expbtn" @click.stop="toggleEvExpand(e)"
+              :title="(evExpanded[e.id]?'点击折叠':'点击展开载荷与原始数据')+'（回车/空格）'" :aria-expanded="evExpanded[e.id]?'true':'false'">
+              <span class="exparr" :class="{open:evExpanded[e.id]}">▸</span>
+            </button>
           </td>
           <td class="mono ell" :title="e.time">{{e.time}}</td>
           <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk fs-xs" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
@@ -735,7 +742,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <dt>原始行</dt><dd><pre class="raw">{{evSel.raw}}</pre></dd>
       <dt>关联事件</dt><dd>
         <table v-if="evSel.related && evSel.related.length" style="table-layout:fixed"><thead><tr><th style="width:140px">时间</th><th style="width:70px">优先级</th><th style="width:50px">分数</th><th>规则</th></tr></thead>
-          <tbody><tr v-for="r in evSel.related" :key="r.id" class="rowclick" @click="openDrawerById(r.id)"><td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td class="ell" :title="r.ruleName">{{r.ruleName}}</td></tr></tbody></table>
+          <tbody><tr v-for="r in evSel.related" :key="r.id" class="rowclick" tabindex="0" :title="'回车/点击查看关联事件 #'+r.id+' 详情'" @click="openDrawerById(r.id)" @keydown.enter.prevent="openDrawerById(r.id)"><td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td class="ell" :title="r.ruleName">{{r.ruleName}}</td></tr></tbody></table>
         <span v-else class="sub">无同源关联事件</span></dd>
     </dl>
   </div>
@@ -752,7 +759,7 @@ button.prefill:hover{color:var(--prefill-ink)}
     </div>
     <p class="sub" style="margin-bottom:10px">队列 = 当前批次未处置事件，AI 建议 threat 置顶，其余 P0→P2、分数降序；位置已自动记忆，中断可恢复</p>
     <template v-if="triCard">
-      <div class="tcard" :class="'hd-'+triCard.priority.toLowerCase()">
+      <div class="tcard" :class="'hd-'+triCard.priority.toLowerCase()" tabindex="-1" ref="tcardBox">
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
           <div>
             <span class="tag" :class="prioClass(triCard)">{{triCard.priority}} {{PRIOS[triCard.priority]}}</span>
@@ -1024,7 +1031,8 @@ button.prefill:hover{color:var(--prefill-ink)}
             <td><span class="tag p0" v-if="g.cross_zone_n">{{g.cross_zone_n}}</span><span v-else class="sub">—</span></td>
             <td><span class="tag p1" v-if="g.port_anomaly_n">{{g.port_anomaly_n}}</span><span v-else class="sub">—</span></td>
             <td class="wrapcell"><span class="tag plain" v-for="s in g.stages" :key="s" style="margin-right:4px">{{s}}</span></td>
-            <td class="sub mono">{{g.first_time}} ~ {{g.last_time}}</td>
+            <!-- P5.5 溢出治理：fixed 表格末列 nowrap 时间跨度超 150px 列宽会向右出血撑大文档宽度（1440 溢出根源），ell+title 截断 -->
+            <td class="sub mono ell" :title="g.first_time+' ~ '+g.last_time">{{g.first_time}} ~ {{g.last_time}}</td>
           </tr>
           <tr v-if="intrOpen['L'+g.srcIp]"><td colspan="8" style="background:var(--bg2);padding:12px">
             <p class="wrapcell" style="margin:0 0 6px"><b>目标：</b><span class="mono">{{g.targets.join('、')}}</span>
@@ -1228,7 +1236,8 @@ button.prefill:hover{color:var(--prefill-ink)}
 </div>
 <!-- ============ v1.5.2 事件详情抽屉（关联事件溯源） ============ -->
 <div class="drawer-mask" v-if="drawerShow" @click.self="drawerClose">
-  <div class="drawer">
+  <!-- P5.5 抽屉焦点管理：容器 tabindex=-1 兜底焦点落点，打开时焦点移入、Escape 关闭、关闭归还触发元素 -->
+  <div class="drawer" ref="drawerBox" tabindex="-1">
     <div class="drawer-head">
       <b>事件详情 #{{drawerSel&&drawerSel.id}}</b>
       <template v-if="drawerSel&&!drawerBusy">
@@ -1782,19 +1791,37 @@ setup(){
     const el=document.getElementById('ev-detail-card');
     if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
   }
-  /* v1.5.2 事件详情抽屉：关联事件溯源逐级下钻，返回栈回溯 */
+  /* v1.5.2 事件详情抽屉：关联事件溯源逐级下钻，返回栈回溯
+     P5.5 焦点管理：打开时焦点移入抽屉（首交互元素，无则容器 tabindex=-1）、Escape 关闭、关闭后焦点归还触发元素 */
   const drawerShow=ref(false); const drawerSel=ref(null);
   const drawerStack=ref([]); const drawerBusy=ref(false);
+  const drawerBox=ref(null); let drawerOpener=null;
+  function focusInto(el){
+    if(!el)return;
+    try{el.focus({preventScroll:true});}catch(_){el.focus();}
+  }
+  function focusDrawer(){
+    const box=drawerBox.value; if(!box)return;
+    const els=box.querySelectorAll('button:not([disabled]),a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])');
+    focusInto(els[0]||box);
+  }
   async function openDrawerById(id){
+    const fresh=!drawerShow.value;
+    if(fresh)drawerOpener=(document.activeElement&&document.activeElement!==document.body)?document.activeElement:null;
     drawerShow.value=true;
     if(drawerSel.value)drawerStack.value.push(drawerSel.value);
     drawerBusy.value=true;
     try{drawerSel.value=await fetchEventDetail(id);}
     catch(e){toast(e.message,'err');drawerSel.value=drawerStack.value.pop()||null;if(!drawerSel.value)drawerShow.value=false;}
     drawerBusy.value=false;
+    if(fresh&&drawerShow.value){await nextTick();focusDrawer();}
   }
-  function drawerBack(){drawerSel.value=drawerStack.value.pop()||null;if(!drawerSel.value)drawerShow.value=false;}
-  function drawerClose(){drawerShow.value=false;drawerSel.value=null;drawerStack.value=[];}
+  function drawerBack(){drawerSel.value=drawerStack.value.pop()||null;if(!drawerSel.value)drawerClose();}
+  function drawerClose(){
+    const op=drawerOpener; drawerOpener=null;
+    drawerShow.value=false;drawerSel.value=null;drawerStack.value=[];
+    nextTick(()=>{if(op&&op.isConnected)focusInto(op);});
+  }
   async function drawerJudge(v){
     if(!drawerSel.value)return;
     const id=drawerSel.value.id;
@@ -1916,9 +1943,13 @@ setup(){
     const cur=(wfSel.value&&wfSel.value.current)||triCard.value.workflow||'待研判';
     return WF_NEXT[cur]||[];
   });
+  /* P5.5 切卡焦点显式化：j/k 或判定后新卡渲染，焦点移入新卡容器（tabindex=-1），消除切卡瞬间焦点落 body 一拍 */
+  const tcardBox=ref(null);
   async function afterTriMove(){
     saveTriPos(); triExpand.value=false; triPrioOverride.value='';
     if(triCard.value)await hydrateCard(triCard.value);
+    await nextTick();
+    if(tab.value==='triage'&&tcardBox.value)focusInto(tcardBox.value);
   }
   function triNext(){triPos.value=Math.min(triPos.value+1,triQueue.value.length-1);afterTriMove();}
   function triPrev(){triPos.value=Math.max(triPos.value-1,0);afterTriMove();}
@@ -2432,7 +2463,17 @@ setup(){
   }
   function intrToggle(key){intrOpen[key]=!intrOpen[key];}
 
-  function go(t){
+  /* P5.5 切卡焦点显式化：切换页签后焦点移入新 section 的首个可交互元素（无则 section 容器 tabindex=-1），
+     避免焦点滞留旧导航/落 body；抽屉打开时不抢焦点 */
+  function focusSection(){
+    const sec=document.querySelector('main > section');
+    if(!sec)return;
+    const els=sec.querySelectorAll('button:not([disabled]),a[href],input:not([type=hidden]),select,textarea,[tabindex]:not([tabindex="-1"])');
+    if(els.length){focusInto(els[0]);return;}
+    sec.setAttribute('tabindex','-1');
+    focusInto(sec);
+  }
+  async function go(t){
     tab.value=t; helpOpen.value=false;
     if(t==='overview')loadStats();
     if(t==='import'){loadBatches();loadAssets();loadTemplates();}
@@ -2442,13 +2483,21 @@ setup(){
     if(t==='chains')loadChains();
     if(t==='internal')loadInternal();
     if(t==='ops')loadOps();
+    if(drawerShow.value)return;
+    await nextTick(); focusSection();
   }
   onMounted(async()=>{
     await loadBatches();
     if(batchId.value)await loadStats();
     window.addEventListener('keydown',e=>{
+      /* P5.5：Escape 优先级最高——抽屉关闭（焦点归还触发元素）/ 帮助浮层关闭 */
+      if(e.key==='Escape'){
+        if(drawerShow.value){e.preventDefault();drawerClose();return;}
+        if(helpOpen.value){helpOpen.value=false;return;}
+      }
       const tg=e.target.tagName;
-      if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT')return;
+      /* 表单控件与 A/BUTTON 不走全局快捷键：A/BUTTON 上原生激活 + triKey 会双重触发 */
+      if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT'||tg==='A'||tg==='BUTTON')return;
       if(tab.value==='triage')triKey(e);
     });
     window.addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
@@ -2464,7 +2513,7 @@ setup(){
     llmTag,srcFold,aiEffect,loadAiEffect,aiStateBadge,ovLoading,ovErr,stLoaded,evLoading,evErr,
     chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
     triLlmTag,triPrefill,triLlmStage,triLlmExercise,
-    triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,
+    triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,tcardBox,
     alCols,alColsOn,alFilter,alRows,alTotal,alPage,alPages,alSort,alSortMark,alGo,alSel,alPayloadHtml,resetAlFilter,saveCols,openAlert,alColStyle,
     promptTemplate,golden,audit,regressBusy,regressOut,doRegress,
     llmCfg,llmTest,llmBusy,loadLlmCfg,loadLlmProfiles,llmProfiles,llmProf,profModal,profBusy,profSaveMsg,profNew,profEdit,profSave,profActivate,profDeleteAsk,profTest,llmToggleEnabled,thinkingText,
@@ -2479,7 +2528,7 @@ setup(){
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
     aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiData,aiJudgeRow,openFullDetail,openFullDetailById,
     evPage,evPages,evTotal,evPageSize,evPageJump,evGo,
-    drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,
+    drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,drawerBox,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,chainsFiltered,chainsThirdCount,chainHideThird,
     chainTgtOpen,tgtShown,
     toasts};
@@ -2558,7 +2607,7 @@ app.component('ev-detail-body',{
     <div v-if="rel.length" style="margin-top:8px">
       <b>同源关联事件（{{rel.length}} 条 · 点击在右侧抽屉查看）：</b>
       <table style="margin-top:6px;table-layout:fixed"><thead><tr><th style="width:140px">时间</th><th style="width:70px">优先级</th><th style="width:50px">分数</th><th>规则</th></tr></thead>
-      <tbody><tr v-for="r in rel" :key="r.id" class="rowclick" @click="$emit('open-related',r.id)">
+      <tbody><tr v-for="r in rel" :key="r.id" class="rowclick" tabindex="0" :title="'回车/点击在抽屉查看关联事件 #'+r.id" @click="$emit('open-related',r.id)" @keydown.enter.prevent="$emit('open-related',r.id)">
         <td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td class="ell" :title="r.ruleName">{{r.ruleName}}</td></tr></tbody></table>
     </div>
     <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
