@@ -381,7 +381,7 @@ button.prefill:hover{color:var(--prefill-ink)}
     <div v-if="preview" style="margin-top:14px">
       <p><b>文件：</b>{{preview.file}} · 编码 <span class="tag plain">{{preview.encoding}}</span> · 预计行数 <b>{{fmt(preview.row_count_est)}}</b>
         <template v-if="preview.suggested_grain"> · 建议粒度 <span class="tag" :class="preview.suggested_grain==='event'?'p1':'plain'">{{preview.suggested_grain}}</span></template></p>
-      < class="mt8"p><b>模板匹配：</b>
+      <p class="mt8"><b>模板匹配：</b>
         <template v-if="preview.matched_template_id">
           <span class="tag p2">命中</span>
           <b>{{tplName(preview.matched_template_id)}}</b>
@@ -394,7 +394,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           <span class="sub" v-if="preview.match_score!=null">最高相似度 {{(preview.match_score*100).toFixed(0)}}%（&lt;60%）</span>
           <button @click="tplFromPreview">新建模板…</button>
         </template></p>
-      < class="mt8"p><b>列名（{{preview.columns.length}}）：</b><span class="mono">{{preview.columns.join(' | ')}}</span></p>
+      <p class="mt8"><b>列名（{{preview.columns.length}}）：</b><span class="mono">{{preview.columns.join(' | ')}}</span></p>
       <p style="margin:10px 0 4px"><b>字段映射（可编辑，源列名 → 标准字段）：</b></p>
       <div class="row" style="gap:10px">
         <div v-for="(std,src) in mapEdit" :key="src" style="min-width:240px">
@@ -445,7 +445,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <button class="primary" :disabled="!assetStdToken||assetBusy" @click="assetStdApply">确认导入有效 {{assetStdValidN}} 条</button>
       <span class="sub" v-if="assetStdInvalid.length" style="color:var(--p1)">无效 {{assetStdInvalid.length}} 行（明细见下方）</span>
     </div>
-    < class="mt8"div v-if="assetStdInvalid.length">
+    <div class="mt8" v-if="assetStdInvalid.length">
       <table style="table-layout:fixed"><thead><tr><th style="width:70px">行号</th><th>失败原因</th><th style="width:320px">内容摘录</th></tr></thead>
       <tbody><tr v-for="(x,i) in assetStdInvalid" :key="i"><td class="mono">{{x.row}}</td><td class="wrapcell">{{x.reason}}</td><td class="mono sub ell" :title="x.raw">{{x.raw}}</td></tr></tbody></table>
     </div>
@@ -470,7 +470,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <span v-if="assetToken" class="sub">已解析 {{assetRowsN}} 行 · {{assetCols.length}} 列 · 预览 1 小时内有效</span>
       <button class="primary" :disabled="!assetToken||assetBusy" @click="assetAiDraft" title="AI 判断台账列含义并生成映射（七清表等复杂台账适配）">{{assetBusy?'处理中…':'AI 整理列映射'}}</button>
     </div>
-    < class="mt12"div v-if="assetDraft">
+    <div class="mt12" v-if="assetDraft">
       <p><b>AI 映射：</b>
         IP列 <span class="mono tag plain">{{assetDraft.spec.ip_cols.join('、')}}</span>
         <template v-if="assetDraft.spec.name_col"> · 名称 <span class="mono">{{assetDraft.spec.name_col}}</span></template>
@@ -725,7 +725,7 @@ button.prefill:hover{color:var(--prefill-ink)}
 —— 原始行 ——
 {{triCard.raw}}</pre>
         <div v-else class="sub mt10">载荷摘要已折叠，按 <span class="kbd">空格</span> 展开全文</div>
-        < class="mt10"div v-if="triPrioOverride"><span class="tag undone">已手动定级 {{triPrioOverride}}（随判定提交）</span></div>
+        <div class="mt10" v-if="triPrioOverride"><span class="tag undone">已手动定级 {{triPrioOverride}}（随判定提交）</span></div>
         <!-- 三期：LLM 预审区 -->
         <div class="llmprev" v-if="triLlmRes">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -740,7 +740,7 @@ button.prefill:hover{color:var(--prefill-ink)}
             <button class="mini" v-if="triLlmRes.verdict==='confirmed'||triLlmRes.verdict==='false_positive'" @click="triAdopt">采纳建议判定 <span class="kbd">{{triLlmRes.verdict==='confirmed'?'E':'F'}}</span></button>
             <button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'重新预审'}}</button>
           </div>
-          < class="mt6"div>置信度 <b class="mono">{{triLlmRes.confidence}}%</b>
+          <div class="mt6">置信度 <b class="mono">{{triLlmRes.confidence}}%</b>
             <span class="sub ml10" v-if="triLlmRes.category_suggest">分类建议 <span class="mono">{{triLlmRes.category_suggest}}</span></span></div>
           <div style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">{{triLlmRes.reason}}</div>
           <div class="refs" v-if="triLlmRes.evidence_refs && triLlmRes.evidence_refs.length">
@@ -786,7 +786,7 @@ button.prefill:hover{color:var(--prefill-ink)}
         <tr><td><span class="kbd">?</span></td><td>本帮助浮层（Esc 关闭）</td></tr>
       </tbody></table>
       <p class="sub mt10">判定写入 golden_set 与审计日志；位置存于 localStorage，中断后自动恢复。</p>
-      < class="mt12"button @click="helpOpen=false">关闭</button>
+      <button class="mt12" @click="helpOpen=false">关闭</button>
     </div>
   </div>
 </section>
@@ -874,7 +874,7 @@ button.prefill:hover{color:var(--prefill-ink)}
                 <span class="tag p2" v-if="c.dirs&&c.dirs.in_out">内→外 {{c.dirs.in_out}}</span>
                 <span class="tag plain" v-if="c.dirs&&c.dirs.ext_ext">外→外 {{c.dirs.ext_ext}}</span>
               </div>
-              < class="mt6"div>
+              <div class="mt6">
                 <span class="stage-tag" v-for="s in c.stage_sequence" :key="s" :style="{background:STAGE_COLORS[s]||'var(--stage-unknown)'}">{{s}}</span>
               </div>
               <div class="sub mono" style="margin-top:4px">{{c.first_time}} ~ {{c.last_time}}（跨度 {{c.span_hours}}h）</div>
@@ -1078,11 +1078,11 @@ button.prefill:hover{color:var(--prefill-ink)}
       <button @click="runPromptRegress" :disabled="promptBusy">回归测试（golden_set）</button>
       <span class="sub">PUT 插入新版本行不覆盖历史；rate ≥ 90 才允许生效标记 regress_pass=1</span>
     </div>
-    < class="mt12"div v-if="regressRes">
+    <div class="mt12" v-if="regressRes">
       <p><b>回归结果：</b>总数 {{regressRes.total}} · 一致 {{regressRes.consistent}} ·
         通过率 <b class="mono" :style="{color:regressRes.rate>=90?'var(--ok)':'var(--p0)'}">{{regressRes.rate}}%</b>
         <span class="tag" :class="regressRes.rate>=90?'p2':'p0'">{{regressRes.rate>=90?'允许生效':'不允许生效'}}</span></p>
-      < class="mt8"table v-if="regressRes.diffs && regressRes.diffs.length">
+      <table class="mt8" v-if="regressRes.diffs && regressRes.diffs.length">
         <thead><tr><th>样例ID</th><th>原判定</th><th>新判定</th></tr></thead>
         <tbody><tr v-for="d in regressRes.diffs" :key="d.id" class="diffrow">
           <td class="mono">#{{d.id}}</td><td><span class="tag plain">{{d.old}}</span></td><td><span class="tag" :class="d.new===d.old?'p2':'p0'">{{d.new}}</span></td></tr></tbody>
