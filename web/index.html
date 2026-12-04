@@ -363,7 +363,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <div v-if="aiBatchJob && (aiBatchJob.status==='running'||aiBatchJob.status==='pending')" class="pbar"><i :style="{width:((aiBatchJob.progress||0)*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></div>
     </div>
     <div class="row">
-      <div class="card grow"><h3>优先级分布（点击扇区下钻）</h3><div class="chart" ref="chPie"></div></div>
+      <div class="card grow"><h3>优先级分布（点击色段下钻） <span class="sub" v-if="prioSummary">{{prioSummary}}</span></h3><div class="chart" ref="chPie"></div></div>
       <div class="card grow"><h3>子类型 Top10（点击下钻告警）</h3><div class="chart" ref="chRule"></div></div>
     </div>
     <div class="row">
@@ -921,7 +921,7 @@ button.prefill:hover{color:var(--prefill-ink)}
         <p class="sub">同源 IP 命中 ≥2 条事件即成链，阶段按规则关键词映射</p></div>
     </div>
     <div class="card grow">
-      <h3>攻击链时间轴 <span class="sub" v-if="chainSel">{{chainSel.srcIp}} · 点按阶段着色（侦察=蓝 利用=橙 驻留=紫 C2=红 影响=深红 观察=灰）</span></h3>
+      <h3>攻击链时间轴 <span class="sub" v-if="chainSel">{{chainSel.srcIp}} · 按事件实际阶段分布着色（侦察=蓝 利用=橙 驻留=紫 C2=红 影响=深红 观察=灰）· 仅显示链内出现的阶段行 · 时间标签 HH:mm 自动稀疏</span></h3>
       <div ref="chChain" style="width:100%;height:620px"></div>
     </div>
   </div>
@@ -1331,6 +1331,9 @@ setup(){
   const chPie=ref(null),chRule=ref(null),chHour=ref(null),chSrc=ref(null),chTrend=ref(null);
   const chartRefs={chPie,chRule,chHour,chSrc,chTrend};
   const charts={};
+  /* 优先级计数常显（占比条小段 <6% 不放内标签，数字在标题区可读，不藏 hover） */
+  const prioSummary=computed(()=>st.by_priority.length
+    ?st.by_priority.map(p=>p.priority+' '+fmt(p.n)+'（'+pct(p.n,st.by_priority.reduce((s,x)=>s+x.n,0))+'%）').join(' · '):'');
   function mkChart(name,opt){
     if(typeof echarts==='undefined')return; /* CDN/vendor 未就绪时跳过，避免 console error */
     const el=chartRefs[name].value; if(!el)return;
@@ -1356,10 +1359,20 @@ setup(){
   function renderCharts(){
     /* 严重度色：与 :root 令牌 --p0/--p1/--p2 同源（ECharts 不解析 CSS 变量，此处镜像；改 CSS 时同步） */
     const C={P0:'#A32D2D',P1:'#854F0B',P2:'#3B6D11',brand:'#1F4FA0',info:'#185FA5'};
-    mkChart('chPie',{tooltip:{trigger:'item'},legend:{bottom:0},
-      series:[{type:'pie',radius:['42%','68%'],
-        data:st.by_priority.map(p=>({name:p.priority,value:p.n,itemStyle:{color:C[p.priority]||'#888'}})),
-        label:{formatter:'{b} {c} ({d}%)'}}]});
+    /* 优先级分布：95.7% 的 P2 把饼图小扇区压成细缝 → 改 100% 横向占比条。
+       小段（<6%）不放内标签，计数与占比在卡片标题常显（不藏 hover），悬停给精确值，点击色段下钻。 */
+    const prioTot=st.by_priority.reduce((s,p)=>s+p.n,0)||1;
+    mkChart('chPie',{tooltip:{trigger:'item',formatter:p=>p.seriesName+' '+p.value.toLocaleString('en-US')+'（'+(p.value/prioTot*100).toFixed(1)+'%）· 点击下钻'},
+      legend:{top:0,itemWidth:14,itemHeight:10},
+      grid:{left:14,right:14,top:34,bottom:8},
+      xAxis:{type:'value',max:prioTot,show:false},
+      yAxis:{type:'category',data:[''],show:false},
+      series:['P0','P1','P2'].map(k=>{
+        const row=st.by_priority.find(p=>p.priority===k);
+        return {name:k,type:'bar',stack:'p',barMaxWidth:26,data:[row?row.n:0],itemStyle:{color:C[k]},
+          label:{show:true,position:'inside',fontSize:12,color:'#fff',
+            formatter:p=>p.value/prioTot>=0.06?(k+' '+p.value.toLocaleString('en-US')+'（'+(p.value/prioTot*100).toFixed(1)+'%）'):''}};
+      })});
     mkChart('chRule',{tooltip:{},grid:{left:170,right:30,bottom:30,top:20},
       xAxis:{type:'value'},yAxis:{type:'category',data:st.by_rule.map(r=>r.ruleName),inverse:true},
       series:[{type:'bar',data:st.by_rule.map(r=>r.n),itemStyle:{color:'#1F4FA0'},barMaxWidth:18}]});
@@ -2299,22 +2312,31 @@ setup(){
       cc=echarts.init(el); charts.chChain=cc;
     }
     const evs=c.events||[];
-    const pts=evs.map(e=>({value:[e.time,Math.max(0,STAGE_ORDER.indexOf(e.stage))],
+    /* 阶段行只画链内实际出现的阶段（全部集中于"利用"时不再空挂 5 行）；y 序号按 STAGE_ORDER 排序 */
+    const used=[...new Set(evs.map(e=>e.stage))].filter(s=>STAGE_ORDER.includes(s));
+    if(!used.length)used.push(...new Set(evs.map(e=>e.stage)));
+    used.sort((a,b)=>STAGE_ORDER.indexOf(a)-STAGE_ORDER.indexOf(b));
+    /* x 轴改时间轴：完整秒级字符串旋转 90° 重叠 → HH:mm 标签 + hideOverlap 自动稀疏采样 */
+    const ts=s=>new Date(String(s).replace(/-/g,'/')).getTime();
+    const hm=v=>{const d=new Date(v);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
+    const pts=evs.filter(e=>used.includes(e.stage)).map(e=>({value:[ts(e.time),used.indexOf(e.stage)],
       stage:e.stage,ev:e,name:e.ruleName,itemStyle:{color:STAGE_COLORS[e.stage]||'#64748B'}}));
     charts.chChain.clear();
     charts.chChain.setOption({
       tooltip:{formatter:p=>p.data.ev?('['+p.data.stage+'] '+p.data.name+'<br/>'+p.data.ev.time+'<br/>'+
         p.data.ev.srcIp+' → '+p.data.ev.destIp+':'+p.data.ev.destPort+' · '+p.data.ev.priority):p.name},
-      grid:{left:80,right:30,top:30,bottom:80},
-      xAxis:{type:'category',data:evs.map(e=>e.time),axisLabel:{rotate:35,fontSize:11,color:'#646A73'},boundaryGap:false},
-      yAxis:{type:'category',data:STAGE_ORDER.map(s=>({value:s,textStyle:{color:STAGE_COLORS[s],fontWeight:600}})),inverse:true,
+      grid:{left:80,right:30,top:30,bottom:50},
+      xAxis:{type:'time',axisLabel:{formatter:hm,hideOverlap:true,fontSize:11,color:'#646A73'},boundaryGap:false},
+      yAxis:{type:'category',data:used.map(s=>({value:s,textStyle:{color:STAGE_COLORS[s],fontWeight:600}})),inverse:true,
         axisLabel:{fontSize:13}},
       series:[{type:'line',data:pts,symbol:'circle',symbolSize:13,
         lineStyle:{color:'#B6C2D4',width:2,type:'dashed'},
-        label:{show:true,fontSize:10,color:'#646A73',formatter:p=>p.data.name.slice(0,8),position:'top'},
+        /* 点标签稀疏采样（每 16 个显示 1 个 + 白底遮点）：规则名全显会糊成黑带，完整信息在 tooltip */
+        label:{show:true,fontSize:10,color:'#646A73',backgroundColor:'rgba(255,255,255,0.85)',padding:[1,3],
+          formatter:p=>p.dataIndex%16===0?p.data.name.slice(0,8):'',position:'top'},
         markArea:c.port_jump?{silent:true,itemStyle:{color:'rgba(192,57,43,0.05)'},
           label:{show:true,position:'insideTop',color:'#C0392B',fontSize:12},
-          data:[[{name:'⚠ 端口跳变（目的端口 '+(c.ports||[]).length+' 种）',xAxis:0},{xAxis:evs.length-1}]]}:undefined}]});
+          data:[[{name:'⚠ 端口跳变（目的端口 '+(c.ports||[]).length+' 种）',xAxis:ts(evs[0]&&evs[0].time)},{xAxis:ts(evs[evs.length-1]&&evs[evs.length-1].time)}]]}:undefined}]});
   }
 
   /* ---------- v1.5.1 运营中心子页签 ---------- */
@@ -2368,7 +2390,7 @@ setup(){
     window.addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
   });
   return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,sevOf,
-    st,statFlip,drillPriority,chPie,chRule,chHour,chSrc,chTrend,
+    st,statFlip,drillPriority,prioSummary,chPie,chRule,chHour,chSrc,chTrend,
     evHasFilter,clearEvFilter,
     stdFields,impFiles,impName,impBusy,preview,mapEdit,job,onFiles,doPreview,doImport,fileListText,
     assets,assetJson,importAssets,assetTplDownload,assetStdOnFile,assetStdApply,assetStdToken,assetStdValidN,assetStdInvalid,assetOne,assetAddOne,
