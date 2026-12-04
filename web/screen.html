@@ -25,26 +25,33 @@
   /* ---- 文字/底色辅助令牌（JS ECharts 运行时读取，见脚本头部 INK 映射） ---- */
   --ink-hi:#BFD8FF;   /* 高亮文字（时钟/图例/Top 轴标签） */
   --heat0:#15224A;    /* 热力渐变起点暗底色（中性，非严重度） */
+  /* ---- 表面/装饰令牌（CSS 与 JS INK 共用；改色只动此处） ---- */
+  --page-bg:#060B16;               /* 舞台外底色 */
+  --glow:#14224A; --glow-edge:#070D1A;   /* 背景径向光晕两端 */
+  --grad-a:#8FC1FF;                /* 标题渐变起点（→ --blue → --p2） */
+  --warn-soft:rgba(245,197,66,.14);/* 断线黄条底（--warn 低透明度） */
+  --bn-grad-a:#16244A; --bn-grad-b:#101A32;  /* 翻牌卡渐变 */
+  --line-soft:rgba(30,44,74,.5);   /* 播报行分隔线（--line 低透明度） */
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;overflow:hidden;background:#060B16}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--page-bg)}
 body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 [v-cloak]{display:none}
 #stage{width:1920px;height:1080px;position:absolute;left:0;top:0;transform-origin:0 0;
-  background:radial-gradient(1200px 700px at 50% -10%, #14224A 0%, var(--bg) 55%, #070D1A 100%);
+  background:radial-gradient(1200px 700px at 50% -10%, var(--glow) 0%, var(--bg) 55%, var(--glow-edge) 100%);
   display:grid;grid-template-rows:72px 1fr 240px;gap:14px;padding:14px 20px}
 /* ---- 顶栏 ---- */
 .hd{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 8px 10px}
 .hd .ttl{display:flex;align-items:center;gap:18px}
 .hd h1{font-size:34px;font-weight:700;letter-spacing:6px;
-  background:linear-gradient(90deg,#8FC1FF,#4C8DFF 40%,#2AB3A6);-webkit-background-clip:text;background-clip:text;color:transparent}
+  background:linear-gradient(90deg,var(--grad-a),var(--blue) 40%,var(--p2));-webkit-background-clip:text;background-clip:text;color:transparent}
 .hd .badge{font-size:20px;color:var(--sub);border:1px solid var(--line);border-radius:6px;padding:2px 14px}
 .hd .clock{text-align:right}
-.hd .clock .t{font-size:38px;font-weight:700;font-family:Consolas,monospace;color:#BFD8FF}
+.hd .clock .t{font-size:38px;font-weight:700;font-family:Consolas,monospace;color:var(--ink-hi)}
 .hd .clock .d{font-size:18px;color:var(--sub)}
 /* ---- 断线黄条 ---- */
 .offline{position:fixed;top:86px;left:50%;transform:translateX(-50%);z-index:50;
-  background:rgba(245,197,66,.14);border:1px solid var(--warn);color:var(--warn);
+  background:var(--warn-soft);border:1px solid var(--warn);color:var(--warn);
   font-size:22px;padding:8px 30px;border-radius:8px;display:flex;gap:14px;align-items:center}
 .offline i{width:12px;height:12px;border-radius:50%;background:var(--warn);animation:blink 1.2s infinite}
 @keyframes blink{50%{opacity:.25}}
@@ -53,14 +60,14 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 .col{display:flex;flex-direction:column;gap:14px;min-height:0}
 .panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
   border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;min-height:0;position:relative;overflow:hidden}
-.panel h4{font-size:21px;font-weight:600;color:#BFD8FF;padding-left:12px;position:relative;margin-bottom:4px;flex:none}
+.panel h4{font-size:21px;font-weight:600;color:var(--ink-hi);padding-left:12px;position:relative;margin-bottom:4px;flex:none}
 .panel h4::before{content:'';position:absolute;left:0;top:5px;width:5px;height:18px;background:var(--blue);border-radius:2px}
 .panel h4::after{content:'';position:absolute;left:0;bottom:2px;width:5px;height:18px;background:var(--p2);border-radius:2px}
 .panel h4 small{font-size:16px;color:var(--dim);font-weight:400;margin-left:10px}
 .chart{flex:1;min-height:0}
 /* ---- 翻牌大数字 ---- */
 .bignums{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;flex:none}
-.bn{background:linear-gradient(180deg,#16244A,#101A32);border:1px solid var(--line);border-radius:10px;
+.bn{background:linear-gradient(180deg,var(--bn-grad-a),var(--bn-grad-b));border:1px solid var(--line);border-radius:10px;
   padding:12px 6px 10px;text-align:center;position:relative;overflow:hidden}
 .bn::before{content:'';position:absolute;left:0;top:0;right:0;height:3px;background:var(--c)}
 .bn .lb{font-size:19px;color:var(--sub)}
@@ -76,7 +83,7 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 .scrolllist{position:absolute;left:0;right:0;animation:vscroll 30s linear infinite}
 .scrollwrap:hover .scrolllist{animation-play-state:paused}
 @keyframes vscroll{0%{transform:translateY(0)}100%{transform:translateY(-50%)}}
-.p0item{display:flex;gap:14px;align-items:center;font-size:19px;padding:6px 4px;border-bottom:1px solid rgba(30,44,74,.5)}
+.p0item{display:flex;gap:14px;align-items:center;font-size:19px;padding:6px 4px;border-bottom:1px solid var(--line-soft)}
 .p0item .tm{color:var(--dim);font-family:Consolas,monospace;font-size:17px;flex:none}
 .p0item .rn{color:var(--p0);font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .p0item .ip{color:var(--sub);font-family:Consolas,monospace;font-size:17px;flex:none}
@@ -91,6 +98,12 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 .airow .lb{font-size:14px;color:var(--sub);white-space:nowrap}
 .airow .nm{font-size:30px;font-weight:800;font-family:Consolas,monospace;line-height:1.15}
 .tag{display:inline-block;padding:1px 10px;border-radius:10px;font-size:16px;font-weight:600;color:#fff}
+/* ---- 动效守卫：偏好减少动态时停止播报滚动/断线闪烁（静态替代：首屏列表直接可见），翻牌即时到位 ---- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
+  .scrolllist{animation:none!important}
+  .offline i{animation:none!important}
+}
 </style>
 </head>
 <body>
@@ -337,7 +350,7 @@ setup(){
     // 保留率环
     const kr=(d.summary&&d.summary.keep_rate)||0;
     mk('chKeep',{series:[{type:'gauge',startAngle:210,endAngle:-30,min:0,max:100,center:['50%','56%'],radius:'92%',
-      progress:{show:true,width:16,itemStyle:{color:C.p2}},axisLine:{lineStyle:{width:16,color:[[1,'#1E2C4A']]}},
+      progress:{show:true,width:16,itemStyle:{color:C.p2}},axisLine:{lineStyle:{width:16,color:[[1,INK.line]]}},
       pointer:{show:false},axisTick:{show:false},splitLine:{show:false},
       axisLabel:{color:INK.sub,fontSize:14,distance:20},
       detail:{fontSize:34,color:INK.ink,fontFamily:'Consolas',offsetCenter:[0,'8%'],formatter:v=>v.toFixed(1)+'%'},

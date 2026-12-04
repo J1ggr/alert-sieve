@@ -26,6 +26,12 @@
   --fp-soft:#EFF4FA;
   --done-soft:#F3F4F6;
   --done-line:#C9CFD8;
+  /* ---- 攻击链阶段色板（浅色底取值；JS TOKENS.stage/STAGE_COLORS 运行时读取同源，改色只动此处） ---- */
+  --stage-recon:#1F6FB8; --stage-exploit:#E8913A; --stage-resident:#7C5CBF;
+  --stage-c2:#C0392B; --stage-impact:#8C2F39; --stage-watch:#64748B;
+  --line-soft:#B6C2D4;             /* 时间轴虚线等弱分隔（比 --line 深、比 --sub 浅） */
+  --label-veil:rgba(255,255,255,0.85);  /* 图表点标签白底遮罩 */
+  --c2-soft:rgba(192,57,43,0.05);  /* 端口跳变 markArea 警示底（C2 色低透明度） */
   --stage-unknown:#64748B;
   --bg2:#F7F9FC;
   --exercise:#7C3AED;
@@ -1251,6 +1257,20 @@ const {createApp,ref,reactive,computed,nextTick,onMounted} = Vue;
 const PRIOS={P0:'高危',P1:'中危',P2:'低危'};
 /* severity 展示映射：后端存储口径 1=最高(critical) 2=中(medium) 3=低(low)（见后端 BUILTIN_SEV_MAP），字符串值小写原样 */
 function sevOf(s){const v=String(s==null?'':s).toLowerCase();return {'1':'critical','2':'medium','3':'low'}[v]||v||'—';}
+/* ---- 颜色单一来源：运行时从 :root 令牌读取（ECharts 不解析 CSS 变量，解析为 rgb 值） ----
+   TOKENS 与 index.html :root 令牌一一对应：--p0/--p1/--p2/--fp/--ok/--brand/--info/--seq-*，
+   阶段色板 --stage-recon/... 与 STAGE_COLORS 同源。改色只动 :root，JS 无色值字面量。 */
+const _rs=getComputedStyle(document.documentElement);
+const cv=n=>_rs.getPropertyValue(n).trim();
+const TOKENS={
+  p0:cv('--p0'),p1:cv('--p1'),p2:cv('--p2'),fp:cv('--fp'),ok:cv('--ok'),
+  brand:cv('--brand'),info:cv('--info'),
+  seqBase:cv('--seq-base'),seqAsset:cv('--seq-asset'),seqChain:cv('--seq-chain'),
+  ink:cv('--ink'),inkInverse:cv('--ink-inverse'),sub:cv('--sub'),lineSoft:cv('--line-soft'),c2Soft:cv('--c2-soft'),labelVeil:cv('--label-veil'),
+  stageUnknown:cv('--stage-unknown'),
+  stage:{侦察:cv('--stage-recon'),利用:cv('--stage-exploit'),驻留:cv('--stage-resident'),
+         C2:cv('--stage-c2'),影响:cv('--stage-impact'),观察:cv('--stage-watch')}
+};
 const app=createApp({
 setup(){
   /* ---------- 基础 ---------- */
@@ -1357,8 +1377,8 @@ setup(){
       go('alerts');alGo(1);}});
   }
   function renderCharts(){
-    /* 严重度色：与 :root 令牌 --p0/--p1/--p2 同源（ECharts 不解析 CSS 变量，此处镜像；改 CSS 时同步） */
-    const C={P0:'#A32D2D',P1:'#854F0B',P2:'#3B6D11',brand:'#1F4FA0',info:'#185FA5'};
+    /* 严重度/品牌色从 TOKENS 读取（:root 令牌运行时镜像，见脚本头部） */
+    const C=TOKENS;
     /* 优先级分布：95.7% 的 P2 把饼图小扇区压成细缝 → 改 100% 横向占比条。
        小段（<6%）不放内标签，计数与占比在卡片标题常显（不藏 hover），悬停给精确值，点击色段下钻。 */
     const prioTot=st.by_priority.reduce((s,p)=>s+p.n,0)||1;
@@ -1369,21 +1389,21 @@ setup(){
       yAxis:{type:'category',data:[''],show:false},
       series:['P0','P1','P2'].map(k=>{
         const row=st.by_priority.find(p=>p.priority===k);
-        return {name:k,type:'bar',stack:'p',barMaxWidth:26,data:[row?row.n:0],itemStyle:{color:C[k]},
-          label:{show:true,position:'inside',fontSize:12,color:'#fff',
+        return {name:k,type:'bar',stack:'p',barMaxWidth:26,data:[row?row.n:0],itemStyle:{color:C[k.toLowerCase()]},
+          label:{show:true,position:'inside',fontSize:12,color:TOKENS.inkInverse,
             formatter:p=>p.value/prioTot>=0.06?(k+' '+p.value.toLocaleString('en-US')+'（'+(p.value/prioTot*100).toFixed(1)+'%）'):''}};
       })});
     mkChart('chRule',{tooltip:{},grid:{left:170,right:30,bottom:30,top:20},
       xAxis:{type:'value'},yAxis:{type:'category',data:st.by_rule.map(r=>r.ruleName),inverse:true},
-      series:[{type:'bar',data:st.by_rule.map(r=>r.n),itemStyle:{color:'#1F4FA0'},barMaxWidth:18}]});
+      series:[{type:'bar',data:st.by_rule.map(r=>r.n),itemStyle:{color:C.brand},barMaxWidth:18}]});
     mkChart('chHour',{tooltip:{},grid:{left:50,right:30,bottom:30,top:20},
       xAxis:{type:'category',data:st.by_hour.map(h=>h.h)},
       yAxis:{type:'value'},
-      series:[{type:'line',data:st.by_hour.map(h=>h.n),smooth:true,areaStyle:{opacity:.15},itemStyle:{color:'#1F4FA0'}}]});
+      series:[{type:'line',data:st.by_hour.map(h=>h.n),smooth:true,areaStyle:{opacity:.15},itemStyle:{color:C.brand}}]});
     mkChart('chSrc',{tooltip:{},grid:{left:130,right:30,bottom:30,top:20},
       xAxis:{type:'value'},yAxis:{type:'category',data:st.top_src.map(s=>s.srcIp),inverse:true},
       /* 攻击源 Top10 与子类型 Top10 统一用品牌蓝（中性主数据色）；红色只留给严重度警示语义 */
-      series:[{type:'bar',data:st.top_src.map(s=>s.n),itemStyle:{color:'#1F4FA0'},barMaxWidth:18}]});
+      series:[{type:'bar',data:st.top_src.map(s=>s.n),itemStyle:{color:C.brand},barMaxWidth:18}]});
     if(st.trend&&st.trend.length){
       /* P0/P1 独立右轴：原始告警 5 万量级会把数百级的 P0/P1 压成贴地线，回答不了"P0 是否在增长"。
          双轴有明确理由（量级差两个数量级）+ 清晰刻度（右轴标注 P0/P1、图例带"右轴"字样、splitLine 关闭防串轴误读）。 */
@@ -1395,8 +1415,8 @@ setup(){
         ],
         series:[{name:'原始',type:'line',data:st.trend.map(t=>t.n_raw),itemStyle:{color:C.brand},lineStyle:{width:2}},
                 {name:'事件',type:'line',data:st.trend.map(t=>t.n_events),itemStyle:{color:C.info},lineStyle:{width:2}},
-                {name:'P0（右轴）',type:'line',yAxisIndex:1,data:st.trend.map(t=>t.p0),itemStyle:{color:C.P0},lineStyle:{width:2.5},symbolSize:6},
-                {name:'P1（右轴）',type:'line',yAxisIndex:1,data:st.trend.map(t=>t.p1),itemStyle:{color:C.P1},lineStyle:{width:2.5},symbolSize:6}]});
+                {name:'P0（右轴）',type:'line',yAxisIndex:1,data:st.trend.map(t=>t.p0),itemStyle:{color:C.p0},lineStyle:{width:2.5},symbolSize:6},
+                {name:'P1（右轴）',type:'line',yAxisIndex:1,data:st.trend.map(t=>t.p1),itemStyle:{color:C.p1},lineStyle:{width:2.5},symbolSize:6}]});
     }
     bindChartClicks();
   }
@@ -2234,7 +2254,7 @@ setup(){
   }
 
   /* ---------- 二期：攻击链 ---------- */
-  const STAGE_COLORS={侦察:'#1F6FB8',利用:'#E8913A',驻留:'#7C5CBF',C2:'#C0392B',影响:'#8C2F39',观察:'#64748B'};
+  const STAGE_COLORS=TOKENS.stage; /* 与 :root --stage-* 令牌同源（TOKENS 定义见脚本头部） */
   const STAGE_ORDER=['侦察','利用','驻留','C2','影响','观察'];
   const chains=ref([]); const chainSel=ref(null);
   const chChain=ref(null);
@@ -2321,22 +2341,22 @@ setup(){
     const ts=s=>new Date(String(s).replace(/-/g,'/')).getTime();
     const hm=v=>{const d=new Date(v);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
     const pts=evs.filter(e=>used.includes(e.stage)).map(e=>({value:[ts(e.time),used.indexOf(e.stage)],
-      stage:e.stage,ev:e,name:e.ruleName,itemStyle:{color:STAGE_COLORS[e.stage]||'#64748B'}}));
+      stage:e.stage,ev:e,name:e.ruleName,itemStyle:{color:STAGE_COLORS[e.stage]||TOKENS.stageUnknown}}));
     charts.chChain.clear();
     charts.chChain.setOption({
       tooltip:{formatter:p=>p.data.ev?('['+p.data.stage+'] '+p.data.name+'<br/>'+p.data.ev.time+'<br/>'+
         p.data.ev.srcIp+' → '+p.data.ev.destIp+':'+p.data.ev.destPort+' · '+p.data.ev.priority):p.name},
       grid:{left:80,right:30,top:30,bottom:50},
-      xAxis:{type:'time',axisLabel:{formatter:hm,hideOverlap:true,fontSize:11,color:'#646A73'},boundaryGap:false},
+      xAxis:{type:'time',axisLabel:{formatter:hm,hideOverlap:true,fontSize:11,color:TOKENS.sub},boundaryGap:false},
       yAxis:{type:'category',data:used.map(s=>({value:s,textStyle:{color:STAGE_COLORS[s],fontWeight:600}})),inverse:true,
         axisLabel:{fontSize:13}},
       series:[{type:'line',data:pts,symbol:'circle',symbolSize:13,
-        lineStyle:{color:'#B6C2D4',width:2,type:'dashed'},
+        lineStyle:{color:TOKENS.lineSoft,width:2,type:'dashed'},
         /* 点标签稀疏采样（每 16 个显示 1 个 + 白底遮点）：规则名全显会糊成黑带，完整信息在 tooltip */
-        label:{show:true,fontSize:10,color:'#646A73',backgroundColor:'rgba(255,255,255,0.85)',padding:[1,3],
+        label:{show:true,fontSize:10,color:TOKENS.sub,backgroundColor:TOKENS.labelVeil,padding:[1,3],
           formatter:p=>p.dataIndex%16===0?p.data.name.slice(0,8):'',position:'top'},
-        markArea:c.port_jump?{silent:true,itemStyle:{color:'rgba(192,57,43,0.05)'},
-          label:{show:true,position:'insideTop',color:'#C0392B',fontSize:12},
+        markArea:c.port_jump?{silent:true,itemStyle:{color:TOKENS.c2Soft},
+          label:{show:true,position:'insideTop',color:STAGE_COLORS.C2,fontSize:12},
           data:[[{name:'⚠ 端口跳变（目的端口 '+(c.ports||[]).length+' 种）',xAxis:ts(evs[0]&&evs[0].time)},{xAxis:ts(evs[evs.length-1]&&evs[evs.length-1].time)}]]}:undefined}]});
   }
 
@@ -2426,7 +2446,7 @@ setup(){
 app.component('ev-detail-body',{
   props:{d:{type:Object,required:true}},
   emits:['judge','undo','open-related','open-full'],
-  data(){return{SC:{侦察:'#1F6FB8',利用:'#E8913A',驻留:'#7C5CBF',C2:'#C0392B',影响:'#8C2F39',观察:'#64748B'}};},
+  data(){return{SC:TOKENS.stage};}, /* 与 :root --stage-* 同源 */
   computed:{
     tag(){const s=this.d.llm_suggestion;
       if(s==='threat')return{cls:'llm-threat',text:'AI✓ 确证威胁'};
@@ -2444,7 +2464,7 @@ app.component('ev-detail-body',{
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <b>🤖 AI 研判结果</b>
       <span class="tag llmtag" :class="tag.cls">{{tag.text}}<template v-if="d.llm_confidence!=null"> {{d.llm_confidence}}%</template></span>
-      <span v-if="d.llm_kill_chain" class="stage-tag" :style="{background:SC[d.llm_kill_chain]||'#64748B'}">杀伤链·{{d.llm_kill_chain}}</span>
+      <span v-if="d.llm_kill_chain" class="stage-tag" :style="{background:SC[d.llm_kill_chain]||TOKENS.stageUnknown}">杀伤链·{{d.llm_kill_chain}}</span>
       <span class="sub">判定 {{d.llm_judged_at}}<span v-if="d.llm_prompt_version"> · prompt v{{d.llm_prompt_version}}</span></span>
       <span style="flex:1"></span>
       <button class="mini" @click="$emit('open-full')">打开完整详情 ↓</button>
