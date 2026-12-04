@@ -27,6 +27,7 @@
   --done-soft:#F3F4F6;
   --done-line:#C9CFD8;
   --stage-unknown:#64748B;
+  --bg2:#F7F9FC;
   --exercise:#7C3AED;
   /* ---- 表面与边框 ---- */
   --bg:#F5F6F8;
@@ -261,6 +262,20 @@ button.prefill:hover{color:var(--prefill-ink)}
 .diffrow td{white-space:normal}
 .sw{display:inline-flex;align-items:center;gap:5px;cursor:pointer;user-select:none}
 .sw input{accent-color:var(--brand)}
+/* ---- P2：重复内联样式提炼（与原内联值逐一对应，观感不变） ---- */
+.mt6{margin-top:6px}
+.mt8{margin-top:8px}
+.mt10{margin-top:10px}
+.mt12{margin-top:12px}
+.ml10{margin-left:10px}
+.fs-xs{font-size:var(--fs-11)}
+.stat.tight{min-width:140px;flex:1;padding:10px 16px}
+.stat.tight-lg{min-width:150px;flex:1;padding:10px 16px}
+.pbar{height:8px;background:var(--track);border-radius:var(--r-4);overflow:hidden;margin-top:6px}
+.pbar-lg{height:10px;border-radius:var(--r-5);margin:8px 0}
+.pbar-inline{display:inline-block;width:120px;height:6px;border-radius:3px;overflow:hidden;background:var(--track)}
+.ai-sumbar.merge{background:var(--merge-bg);border-color:var(--merge-line)}
+.ai-sumbar.merge b{color:var(--merge-ink)}
 /* ---- 动效守卫：偏好减少动态时全部动画/过渡立即到位 ---- */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}
@@ -313,11 +328,11 @@ button.prefill:hover{color:var(--prefill-ink)}
     </div>
     <div class="card"><h3>AI 研判效果 <span class="sub" v-if="llmCfg.enabled">LLM 已启用 · 同口径四数字（数据源 /api/llm/effect）</span><span class="sub" v-else>LLM 未启用，数字为历史预审结果</span></h3>
       <div class="row" style="gap:10px;flex-wrap:wrap">
-        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--brand)"></i>AI 已研判</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(aiEffect.ai_judged)}}</div></div>
-        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--fp)"></i>自动移除误报</div><div class="num" style="font-size:26px;color:var(--fp)">{{fmt(aiEffect.auto_fp)}}</div></div>
-        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p0)"></i>确证待复核</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(aiEffect.ai_threat_pending)}}</div></div>
-        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p1)"></i>待人工</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(aiEffect.human_pending)}}</div></div>
-        <div class="stat" style="min-width:150px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>队列降噪</div><div class="num" style="font-size:26px;color:var(--p2)">{{aiEffect.queue_removed_pct}}%</div></div>
+        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--brand)"></i>AI 已研判</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(aiEffect.ai_judged)}}</div></div>
+        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--fp)"></i>自动移除误报</div><div class="num" style="font-size:26px;color:var(--fp)">{{fmt(aiEffect.auto_fp)}}</div></div>
+        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--p0)"></i>确证待复核</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(aiEffect.ai_threat_pending)}}</div></div>
+        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--p1)"></i>待人工</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(aiEffect.human_pending)}}</div></div>
+        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--p2)"></i>队列降噪</div><div class="num" style="font-size:26px;color:var(--p2)">{{aiEffect.queue_removed_pct}}%</div></div>
       </div>
       <div class="filterbar" style="margin:10px 0 0">
         <button class="primary" :disabled="aiBatchBusy||!llmCfg.enabled" @click="llmBatchRun('p0p1')"
@@ -332,7 +347,7 @@ button.prefill:hover{color:var(--prefill-ink)}
         <span class="sub" v-else-if="!llmCfg.enabled">LLM 未启用——先在运营中心配置并开启，再点上面按钮</span>
         <span class="sub" v-else>AI 预审需手动触发批量判定；研判模式进卡预审只覆盖逐条打开的事件</span>
       </div>
-      <div v-if="aiBatchJob && (aiBatchJob.status==='running'||aiBatchJob.status==='pending')" style="height:8px;background:#E5E9EF;border-radius:4px;overflow:hidden;margin-top:6px"><i :style="{width:((aiBatchJob.progress||0)*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></div>
+      <div v-if="aiBatchJob && (aiBatchJob.status==='running'||aiBatchJob.status==='pending')" class="pbar"><i :style="{width:((aiBatchJob.progress||0)*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></div>
     </div>
     <div class="row">
       <div class="card grow"><h3>优先级分布（点击扇区下钻）</h3><div class="chart" ref="chPie"></div></div>
@@ -366,7 +381,7 @@ button.prefill:hover{color:var(--prefill-ink)}
     <div v-if="preview" style="margin-top:14px">
       <p><b>文件：</b>{{preview.file}} · 编码 <span class="tag plain">{{preview.encoding}}</span> · 预计行数 <b>{{fmt(preview.row_count_est)}}</b>
         <template v-if="preview.suggested_grain"> · 建议粒度 <span class="tag" :class="preview.suggested_grain==='event'?'p1':'plain'">{{preview.suggested_grain}}</span></template></p>
-      <p style="margin-top:8px"><b>模板匹配：</b>
+      < class="mt8"p><b>模板匹配：</b>
         <template v-if="preview.matched_template_id">
           <span class="tag p2">命中</span>
           <b>{{tplName(preview.matched_template_id)}}</b>
@@ -379,7 +394,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           <span class="sub" v-if="preview.match_score!=null">最高相似度 {{(preview.match_score*100).toFixed(0)}}%（&lt;60%）</span>
           <button @click="tplFromPreview">新建模板…</button>
         </template></p>
-      <p style="margin-top:8px"><b>列名（{{preview.columns.length}}）：</b><span class="mono">{{preview.columns.join(' | ')}}</span></p>
+      < class="mt8"p><b>列名（{{preview.columns.length}}）：</b><span class="mono">{{preview.columns.join(' | ')}}</span></p>
       <p style="margin:10px 0 4px"><b>字段映射（可编辑，源列名 → 标准字段）：</b></p>
       <div class="row" style="gap:10px">
         <div v-for="(std,src) in mapEdit" :key="src" style="min-width:240px">
@@ -393,11 +408,11 @@ button.prefill:hover{color:var(--prefill-ink)}
       <p style="margin:12px 0 4px"><b>样例数据（前 20 行）：</b></p>
       <div style="overflow:auto;max-height:260px"><table><thead><tr><th v-for="c in preview.columns">{{c}}</th></tr></thead>
         <tbody><tr v-for="(r,i) in preview.sample_rows" :key="i"><td v-for="(c,j) in preview.columns" class="mono">{{r[j]}}</td></tr></tbody></table></div>
-      <button class="primary" style="margin-top:12px" :disabled="impBusy" @click="doImport">确认映射，开始跑批 →</button>
+      <button class="primary mt12" :disabled="impBusy" @click="doImport">确认映射，开始跑批 →</button>
     </div>
     <div v-if="job" style="margin-top:14px">
       <p><b>跑批进度</b>（任务 {{job.id}}）：<span class="tag" :class="job.status==='done'?'p2':job.status==='failed'?'p0':'undone'">{{job.statusText}}</span></p>
-      <div style="height:10px;background:#E5E9EF;border-radius:5px;margin:8px 0;overflow:hidden"><i :style="{width:(job.progress*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></div>
+      <div class="pbar pbar-lg"><i :style="{width:(job.progress*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></div>
       <p class="sub">{{job.message}}</p>
     </div>
   </div>
@@ -430,7 +445,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <button class="primary" :disabled="!assetStdToken||assetBusy" @click="assetStdApply">确认导入有效 {{assetStdValidN}} 条</button>
       <span class="sub" v-if="assetStdInvalid.length" style="color:var(--p1)">无效 {{assetStdInvalid.length}} 行（明细见下方）</span>
     </div>
-    <div v-if="assetStdInvalid.length" style="margin-top:8px">
+    < class="mt8"div v-if="assetStdInvalid.length">
       <table style="table-layout:fixed"><thead><tr><th style="width:70px">行号</th><th>失败原因</th><th style="width:320px">内容摘录</th></tr></thead>
       <tbody><tr v-for="(x,i) in assetStdInvalid" :key="i"><td class="mono">{{x.row}}</td><td class="wrapcell">{{x.reason}}</td><td class="mono sub ell" :title="x.raw">{{x.raw}}</td></tr></tbody></table>
     </div>
@@ -455,7 +470,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <span v-if="assetToken" class="sub">已解析 {{assetRowsN}} 行 · {{assetCols.length}} 列 · 预览 1 小时内有效</span>
       <button class="primary" :disabled="!assetToken||assetBusy" @click="assetAiDraft" title="AI 判断台账列含义并生成映射（七清表等复杂台账适配）">{{assetBusy?'处理中…':'AI 整理列映射'}}</button>
     </div>
-    <div v-if="assetDraft" style="margin-top:12px">
+    < class="mt12"div v-if="assetDraft">
       <p><b>AI 映射：</b>
         IP列 <span class="mono tag plain">{{assetDraft.spec.ip_cols.join('、')}}</span>
         <template v-if="assetDraft.spec.name_col"> · 名称 <span class="mono">{{assetDraft.spec.name_col}}</span></template>
@@ -472,12 +487,12 @@ button.prefill:hover{color:var(--prefill-ink)}
         <tbody><tr v-for="it in assetDraft.items_preview.slice(0,20)" :key="it.value">
           <td class="mono">{{it.value}}</td><td>{{it.name}}</td><td><span class="tag plain">{{it.zone}}</span></td>
           <td>{{it.level}}</td><td>{{it.owner}}</td><td class="mono">{{it.ports}}</td><td>{{it.assetClass}}</td></tr></tbody></table></div>
-      <button class="primary" style="margin-top:10px" :disabled="assetBusy" @click="assetApply">确认导入（{{fmt(assetDraft.items_total)}} 条）→ 写入资产表</button>
+      <button class="primary mt10" :disabled="assetBusy" @click="assetApply">确认导入（{{fmt(assetDraft.items_total)}} 条）→ 写入资产表</button>
     </div>
-    <p class="sub" style="margin-top:10px">或粘贴 JSON（一行多 IP 请拆多条；zone: office/server/dmz/iot/unknown）：</p>
+    <p class="sub mt10">或粘贴 JSON（一行多 IP 请拆多条；zone: office/server/dmz/iot/unknown）：</p>
     <p class="sub"><code class="mono">[{"type":"ip","value":"203.0.113.5","name":"数据库","zone":"server","level":"核心","owner":"运维部","assetClass":"core","ports":"22/ssh,3306/mysql"},{"type":"cidr","value":"198.51.100.0/24","name":"服务器区","zone":"server","level":"核心"}]</code></p>
     <textarea v-model="assetJson" placeholder='粘贴资产 JSON 数组...'></textarea>
-    <button class="primary" style="margin-top:8px" :disabled="!assetJson.trim()" @click="importAssets">导入资产</button>
+    <button class="primary mt8" :disabled="!assetJson.trim()" @click="importAssets">导入资产</button>
     <div style="margin-top:14px" v-if="assets.length">
       <table style="table-layout:fixed"><thead><tr><th style="width:60px">类型</th><th style="width:190px">值</th><th>名称</th><th style="width:90px">zone</th><th style="width:80px">等级</th><th style="width:90px">责任人</th><th style="width:90px">assetClass</th><th style="width:150px">端口画像</th><th style="width:150px">过期</th></tr></thead>
       <tbody><tr v-for="a in assets" :key="a.id"><td>{{a.type}}</td><td class="mono ell" :title="a.value">{{a.value}}</td><td class="ell" :title="a.name">{{a.name}}</td><td class="mono">{{a.zone||''}}</td><td>{{a.level}}</td><td>{{a.owner}}</td><td>{{a.assetClass}}</td><td class="mono ell" :title="a.ports||''">{{a.ports||''}}</td><td class="mono">{{a.expires_at}}</td></tr></tbody></table>
@@ -489,8 +504,8 @@ button.prefill:hover{color:var(--prefill-ink)}
 <!-- ============ 事件看板 ============ -->
 <section v-if="tab==='events'">
   <div class="card">
-    <div class="ai-sumbar" v-if="mergeMode" style="background:#EEEDFE;border-color:#CECBF6">
-      <b style="color:#3C3489">合并查看</b>
+    <div class="ai-sumbar merge" v-if="mergeMode" >
+      <b>合并查看</b>
       <span class="mono">{{mergeIds.map(id=>'#'+id+(mergeNames[id]?' '+mergeNames[id]:'')).join(' + ')}}</span>
       <span class="sub">· 处置/研判回写各自批次 · 统计图表仍按单批次（在总览切换）</span>
       <button style="margin-left:auto" @click="exitMerge">退出合并</button>
@@ -520,7 +535,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <button @click="aiJudgeChecked" :disabled="aiSelBusy" title="把勾选的事件批量交给 LLM 研判（后台执行，完成自动刷新）">🤖 AI 研判已选（{{evCheckedCount}}）</button>
       <template v-if="aiSelJob">
         <span class="sub">AI 任务 {{aiSelJob.id}}：<span class="tag" :class="aiSelJob.status==='done'?'p2':aiSelJob.status==='failed'?'p0':'undone'">{{aiSelJob.statusText}}</span> {{aiSelJob.message}}</span>
-        <span v-if="aiSelJob.status==='running'||aiSelJob.status==='pending'" style="width:120px;height:6px;background:#E5E9EF;border-radius:3px;overflow:hidden;display:inline-block"><i :style="{width:((aiSelJob.progress||0)*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></span>
+        <span v-if="aiSelJob.status==='running'||aiSelJob.status==='pending'" class="pbar-inline"><i :style="{width:((aiSelJob.progress||0)*100)+'%',display:'block',height:'100%',background:'var(--brand)',transition:'width .4s'}"></i></span>
       </template>
       <button @click="clearEvChecked">取消选择</button>
     </div>
@@ -534,12 +549,12 @@ button.prefill:hover{color:var(--prefill-ink)}
           <td class="expcell" @click.stop="toggleEvExpand(e)" :title="evExpanded[e.id]?'点击折叠':'点击展开载荷与原始数据'">
             <span class="exparr" :class="{open:evExpanded[e.id]}">▸</span>
           </td>
-          <td class="mono ell" style="font-size:11px" :title="e.time">{{e.time}}</td>
-          <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk" style="font-size:11px" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
+          <td class="mono ell fs-xs" :title="e.time">{{e.time}}</td>
+          <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk fs-xs" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
           <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
           <td class="mono"><b>{{e.score}}</b></td>
           <td class="ell" :title="e.ruleName">{{e.ruleName}}</td>
-          <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub" style="font-size:11px">:{{e.srcPort}}</span></template> → {{e.destIp}}<template v-if="e.destPort"><span class="sub" style="font-size:11px">:{{e.destPort}}</span></template></td>
+          <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub fs-xs">:{{e.srcPort}}</span></template> → {{e.destIp}}<template v-if="e.destPort"><span class="sub fs-xs">:{{e.destPort}}</span></template></td>
           <td>{{e.hitCount}}</td>
           <td class="ell" :title="verdictText(e)+(llmTag(e)?' · '+llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':'')">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
           <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
@@ -580,7 +595,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           </td>
         </tr>
       </template></tbody></table>
-    <div class="filterbar" style="margin-top:10px" v-if="events.length && evTotal>evPageSize">
+    <div class="filterbar mt10" v-if="events.length && evTotal>evPageSize">
       <button :disabled="evPage<=1" @click="evGo(evPage-1)">← 上一页</button>
       <span>第 <b class="mono">{{evPage}}</b> / {{evPages}} 页 · 共 <b class="mono">{{fmt(evTotal)}}</b> 条</span>
       <button :disabled="evPage>=evPages" @click="evGo(evPage+1)">下一页 →</button>
@@ -588,7 +603,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <input type="number" min="1" :max="evPages" v-model.number="evPageJump" @change="evGo(evPageJump)" style="width:70px">
       <span class="sub">页</span>
     </div>
-    <div v-if="events.length && evTotal && evTotal<=evPageSize" class="sub" style="margin-top:10px">共 {{fmt(evTotal)}} 条</div>
+    <div v-if="events.length && evTotal && evTotal<=evPageSize" class="sub mt10">共 {{fmt(evTotal)}} 条</div>
     <div v-if="!events.length" class="empty"><div class="big">🗂️</div><p>没有符合条件的事件</p>
       <button class="primary" @click="go('import')">下一步：去导入告警数据</button></div>
   </div>
@@ -604,20 +619,20 @@ button.prefill:hover{color:var(--prefill-ink)}
     </div>
     <div v-if="evSel" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:12px">
       <b>工单流转</b>
-      <span class="tag" style="margin-left:10px" :class="wfClass(wfSel&&wfSel.current||evSel.workflow)">{{wfSel&&wfSel.current||evSel.workflow||'待研判'}}</span>
+      <span class="tag ml10" :class="wfClass(wfSel&&wfSel.current||evSel.workflow)">{{wfSel&&wfSel.current||evSel.workflow||'待研判'}}</span>
       <div class="wf-actions" v-if="wfNext.length">
         <span class="sub">合法下一步：</span>
         <button class="primary" v-for="n in wfNext" :key="n" @click="doWorkflow(evSel.id,n)"><span class="arrow">→</span> {{n}}</button>
         <span class="sub mono">#{{evSel.id}} · 流转留痕 workflow_log / audit_log</span>
       </div>
-      <p class="sub" v-else style="margin-top:8px">✔ 工单已闭环，无后续合法流转（禁止回退）</p>
+      <p class="sub mt8" v-else>✔ 工单已闭环，无后续合法流转（禁止回退）</p>
       <div class="tl" v-if="wfSel&&wfSel.history&&wfSel.history.length">
         <div class="tli" v-for="(h,i) in wfSel.history" :key="i">
           <div><span class="tag plain">{{h.from}} → {{h.to}}</span> <span class="mono sub">{{h.ts}}</span></div>
           <div class="sub" v-if="h.note">{{h.note}}</div>
         </div>
       </div>
-      <p class="sub" v-else-if="wfSel&&!wfSel.history.length" style="margin-top:6px">暂无流转历史</p>
+      <p class="sub mt6" v-else-if="wfSel&&!wfSel.history.length">暂无流转历史</p>
     </div>
     <!-- v1.5.2：AI 研判结果区块（数据来自 openEventById 拉取的 evSel 全字段） -->
     <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:12px">
@@ -626,16 +641,16 @@ button.prefill:hover{color:var(--prefill-ink)}
         <div style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span class="tag llmtag" :class="evLlmTag(evSel).cls">{{evLlmTag(evSel).text}}</span>
           <span v-if="evSel.llm_confidence!=null">置信度 <b class="mono">{{evSel.llm_confidence}}%</b></span>
-          <span v-if="evSel.llm_kill_chain" class="stage-tag" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'#64748B'}">杀伤链·{{evSel.llm_kill_chain}}</span>
+          <span v-if="evSel.llm_kill_chain" class="stage-tag" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'var(--stage-unknown)'}">杀伤链·{{evSel.llm_kill_chain}}</span>
         </div>
         <div v-if="evSel.llm_reason" style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">{{evSel.llm_reason}}</div>
         <div v-if="evLlmRefs(evSel).length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <span class="sub">引用证据：</span>
           <span class="tag plain mono" v-for="r in evLlmRefs(evSel)" :key="r">{{r}}</span>
         </div>
-        <p class="sub" style="margin-top:6px">判定时间 {{evSel.llm_judged_at}}<span v-if="evSel.llm_prompt_version"> · prompt v{{evSel.llm_prompt_version}}</span></p>
+        <p class="sub mt6">判定时间 {{evSel.llm_judged_at}}<span v-if="evSel.llm_prompt_version"> · prompt v{{evSel.llm_prompt_version}}</span></p>
       </template>
-      <p class="sub" v-else style="margin-top:6px">该事件尚未 AI 研判（可在列表勾选后批量研判，或在研判模式进卡预审）</p>
+      <p class="sub mt6" v-else>该事件尚未 AI 研判（可在列表勾选后批量研判，或在研判模式进卡预审）</p>
     </div>
     <dl class="detail-grid">
       <dt>时间</dt><dd class="mono">{{evSel.time}}</dd>
@@ -654,10 +669,10 @@ button.prefill:hover{color:var(--prefill-ink)}
       <template v-if="evSel.llm_reason || evSel.llm_confidence!=null">
         <dt>LLM 建议</dt><dd>
           <div v-if="evSel.llm_confidence!=null" style="margin-bottom:4px">置信度 <b class="mono">{{evSel.llm_confidence}}%</b>
-            <span class="sub" style="margin-left:10px">判定来源 <span class="tag plain">{{evSel.verdict_source||'llm'}}</span></span>
-            <span class="sub" style="margin-left:10px" v-if="evSel.llm_prompt_version">prompt v{{evSel.llm_prompt_version}}</span>
-            <span v-if="evSel.llm_kill_chain" class="stage-tag" style="margin-left:10px" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'#64748B'}">杀伤链·{{evSel.llm_kill_chain}}</span>
-            <span v-if="evSel.llm_exercise" class="tag badge-exercise" style="margin-left:10px">疑似演练</span></div>
+            <span class="sub ml10">判定来源 <span class="tag plain">{{evSel.verdict_source||'llm'}}</span></span>
+            <span class="sub ml10" v-if="evSel.llm_prompt_version">prompt v{{evSel.llm_prompt_version}}</span>
+            <span v-if="evSel.llm_kill_chain" class="stage-tag ml10" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'var(--stage-unknown)'}">杀伤链·{{evSel.llm_kill_chain}}</span>
+            <span v-if="evSel.llm_exercise" class="tag badge-exercise ml10">疑似演练</span></div>
           <div v-if="evSel.llm_reason" style="white-space:pre-wrap;overflow-wrap:anywhere">{{evSel.llm_reason}}</div>
           <div class="sub" v-else>无 reason 记录</div>
         </dd>
@@ -688,7 +703,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           <div>
             <span class="tag" :class="prioClass(triCard)">{{triCard.priority}} {{PRIOS[triCard.priority]}}</span>
             <template v-if="llmTag(triCard)"><span class="tag llmtag" :class="llmTag(triCard).cls" title="LLM 建议判定">{{llmTag(triCard).text}}</span></template>
-            <span v-if="triLlmStage" class="stage-tag" :style="{background:STAGE_COLORS[triLlmStage]||'#64748B'}">杀伤链·{{triLlmStage}}</span>
+            <span v-if="triLlmStage" class="stage-tag" :style="{background:STAGE_COLORS[triLlmStage]||'var(--stage-unknown)'}">杀伤链·{{triLlmStage}}</span>
             <span v-if="triLlmExercise" class="tag badge-exercise">疑似演练</span>
             <span class="score" :style="{color:prioColor(triCard)}">{{triCard.score}}</span>
             <span class="sub">/ 100 分</span>
@@ -705,18 +720,18 @@ button.prefill:hover{color:var(--prefill-ink)}
           </div>
           <div class="formula">{{triCard.score_explain.formula}}</div>
         </div>
-        <pre class="raw" style="margin-top:12px" v-if="triExpand">{{triCard.raw_parsed_text}}
+        <pre class="raw mt12" v-if="triExpand">{{triCard.raw_parsed_text}}
 
 —— 原始行 ——
 {{triCard.raw}}</pre>
-        <div v-else class="sub" style="margin-top:10px">载荷摘要已折叠，按 <span class="kbd">空格</span> 展开全文</div>
-        <div v-if="triPrioOverride" style="margin-top:10px"><span class="tag undone">已手动定级 {{triPrioOverride}}（随判定提交）</span></div>
+        <div v-else class="sub mt10">载荷摘要已折叠，按 <span class="kbd">空格</span> 展开全文</div>
+        < class="mt10"div v-if="triPrioOverride"><span class="tag undone">已手动定级 {{triPrioOverride}}（随判定提交）</span></div>
         <!-- 三期：LLM 预审区 -->
         <div class="llmprev" v-if="triLlmRes">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <b>🤖 AI 预审</b>
             <span class="tag llmtag" :class="triLlmTag.cls">{{triLlmTag.text}} {{triLlmRes.confidence==null?'':triLlmRes.confidence+'%'}}</span>
-            <span v-if="triLlmRes.kill_chain_stage" class="stage-tag" :style="{background:STAGE_COLORS[triLlmRes.kill_chain_stage]||'#64748B'}">杀伤链·{{triLlmRes.kill_chain_stage}}</span>
+            <span v-if="triLlmRes.kill_chain_stage" class="stage-tag" :style="{background:STAGE_COLORS[triLlmRes.kill_chain_stage]||'var(--stage-unknown)'}">杀伤链·{{triLlmRes.kill_chain_stage}}</span>
             <span v-if="triLlmRes.exercise_suspected" class="tag badge-exercise">疑似演练</span>
             <span class="tag plain" v-if="triLlmRes.gate">gate {{triLlmRes.gate}}</span>
             <span class="tag plain" v-if="triLlmRes.cached">缓存命中</span>
@@ -725,15 +740,15 @@ button.prefill:hover{color:var(--prefill-ink)}
             <button class="mini" v-if="triLlmRes.verdict==='confirmed'||triLlmRes.verdict==='false_positive'" @click="triAdopt">采纳建议判定 <span class="kbd">{{triLlmRes.verdict==='confirmed'?'E':'F'}}</span></button>
             <button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'重新预审'}}</button>
           </div>
-          <div style="margin-top:6px">置信度 <b class="mono">{{triLlmRes.confidence}}%</b>
-            <span class="sub" v-if="triLlmRes.category_suggest" style="margin-left:10px">分类建议 <span class="mono">{{triLlmRes.category_suggest}}</span></span></div>
+          < class="mt6"div>置信度 <b class="mono">{{triLlmRes.confidence}}%</b>
+            <span class="sub ml10" v-if="triLlmRes.category_suggest">分类建议 <span class="mono">{{triLlmRes.category_suggest}}</span></span></div>
           <div style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">{{triLlmRes.reason}}</div>
           <div class="refs" v-if="triLlmRes.evidence_refs && triLlmRes.evidence_refs.length">
             <span class="sub">引用证据：</span>
             <span class="tag plain mono" v-for="r in triLlmRes.evidence_refs" :key="r">{{r}}</span>
           </div>
         </div>
-        <div v-else class="sub" style="margin-top:10px">尚未 AI 预审。<button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'🤖 AI 预审'}}</button></div>
+        <div v-else class="sub mt10">尚未 AI 预审。<button class="mini" @click="triPrejudge" :disabled="triPreBusy">{{triPreBusy?'预审中…':'🤖 AI 预审'}}</button></div>
         <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
           <button class="primary" :class="{prefill:triPrefill}" @click="triJudge('confirmed')">{{triPrefill?'确认威胁（AI 建议，待确认）':'确认威胁'}} <span class="kbd">E</span></button>
           <button @click="triJudge('false_positive')">标记误报 <span class="kbd">F</span></button>
@@ -743,14 +758,14 @@ button.prefill:hover{color:var(--prefill-ink)}
         <!-- 三期遗留：研判卡工单流转按钮组（复用事件看板 doWorkflow 与合法下一步计算） -->
         <div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
           <b>工单流转</b>
-          <span class="tag" style="margin-left:10px" :class="wfClass(wfSel&&wfSel.current||triCard.workflow)">{{wfSel&&wfSel.current||triCard.workflow||'待研判'}}</span>
+          <span class="tag ml10" :class="wfClass(wfSel&&wfSel.current||triCard.workflow)">{{wfSel&&wfSel.current||triCard.workflow||'待研判'}}</span>
           <div class="wf-actions" v-if="triWfNext.length">
             <span class="sub">合法下一步：</span>
             <button class="primary" v-for="n in triWfNext" :key="n" @click="doWorkflow(triCard.id,n)"><span class="arrow">→</span> {{n}}</button>
           </div>
-          <p class="sub" v-else style="margin-top:6px">✔ 工单已闭环，无后续合法流转（禁止回退）</p>
+          <p class="sub mt6" v-else>✔ 工单已闭环，无后续合法流转（禁止回退）</p>
         </div>
-        <p class="sub" style="margin-top:12px"><span class="kbd">J</span>/<span class="kbd">K</span> 翻卡 · <span class="kbd">空格</span> 展开载荷 · <span class="kbd">?</span> 帮助</p>
+        <p class="sub mt12"><span class="kbd">J</span>/<span class="kbd">K</span> 翻卡 · <span class="kbd">空格</span> 展开载荷 · <span class="kbd">?</span> 帮助</p>
       </div>
     </template>
     <div v-else class="card"><div class="empty"><div class="big">✅</div>
@@ -770,8 +785,8 @@ button.prefill:hover{color:var(--prefill-ink)}
         <tr><td><span class="kbd">U</span></td><td>撤销最近一次处置（5 分钟内）</td></tr>
         <tr><td><span class="kbd">?</span></td><td>本帮助浮层（Esc 关闭）</td></tr>
       </tbody></table>
-      <p class="sub" style="margin-top:10px">判定写入 golden_set 与审计日志；位置存于 localStorage，中断后自动恢复。</p>
-      <button style="margin-top:12px" @click="helpOpen=false">关闭</button>
+      <p class="sub mt10">判定写入 golden_set 与审计日志；位置存于 localStorage，中断后自动恢复。</p>
+      < class="mt12"button @click="helpOpen=false">关闭</button>
     </div>
   </div>
 </section>
@@ -842,7 +857,7 @@ button.prefill:hover{color:var(--prefill-ink)}
             <span class="sub">源IP C 段</span>
             <span class="tag plain">{{g.chains.length}} 链</span>
             <span class="tag plain">{{g.events}} 事件</span>
-            <span class="stage-tag" v-for="s in g.stages" :key="s" :style="{background:STAGE_COLORS[s]||'#64748B'}">{{s}}</span>
+            <span class="stage-tag" v-for="s in g.stages" :key="s" :style="{background:STAGE_COLORS[s]||'var(--stage-unknown)'}">{{s}}</span>
             <span v-if="g.portjumps" class="portjump">⚠ 端口跳变 ×{{g.portjumps}}</span>
           </div>
           <div class="gbody" v-show="chainExpanded(g)">
@@ -859,8 +874,8 @@ button.prefill:hover{color:var(--prefill-ink)}
                 <span class="tag p2" v-if="c.dirs&&c.dirs.in_out">内→外 {{c.dirs.in_out}}</span>
                 <span class="tag plain" v-if="c.dirs&&c.dirs.ext_ext">外→外 {{c.dirs.ext_ext}}</span>
               </div>
-              <div style="margin-top:6px">
-                <span class="stage-tag" v-for="s in c.stage_sequence" :key="s" :style="{background:STAGE_COLORS[s]||'#64748B'}">{{s}}</span>
+              < class="mt6"div>
+                <span class="stage-tag" v-for="s in c.stage_sequence" :key="s" :style="{background:STAGE_COLORS[s]||'var(--stage-unknown)'}">{{s}}</span>
               </div>
               <div class="sub mono" style="margin-top:4px">{{c.first_time}} ~ {{c.last_time}}（跨度 {{c.span_hours}}h）</div>
               <div class="sub mono wrapcell" style="margin-top:2px">被攻击目标（{{(c.targets||[]).length}} 个目的 IP）：{{(c.targets||[]).join('，')}}</div>
@@ -886,14 +901,14 @@ button.prefill:hover{color:var(--prefill-ink)}
   </div>
   <template v-if="intr">
     <div class="row" style="margin-bottom:16px;gap:10px;flex-wrap:wrap">
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>内对内告警</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.n_in_in)}}</div></div>
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p0)"></i>内对内 P0</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.p0_in_in)}}</div></div>
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p1)"></i>外→内</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_out_in)}}</div></div>
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p1)"></i>内→外（回连候选）</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_in_out)}}</div></div>
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--brand)"></i>疑似沦陷（双重证据）</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(intr.summary.dual_evidence_n)}}</div></div>
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p0)"></i>横向源</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.lateral_chains)}}</div></div>
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>未登记内网 IP</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.unreg_n)}}</div></div>
-      <div class="stat" style="min-width:140px;flex:1;padding:10px 16px"><div class="label"><i class="dot" style="background:var(--p2)"></i>资产条目</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.asset_entries)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p2)"></i>内对内告警</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.n_in_in)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p0)"></i>内对内 P0</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.p0_in_in)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p1)"></i>外→内</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_out_in)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p1)"></i>内→外（回连候选）</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_in_out)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--brand)"></i>疑似沦陷（双重证据）</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(intr.summary.dual_evidence_n)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p0)"></i>横向源</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.lateral_chains)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p2)"></i>未登记内网 IP</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.unreg_n)}}</div></div>
+      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p2)"></i>资产条目</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.asset_entries)}}</div></div>
     </div>
     <div class="subtabs">
       <a v-for="s in intrSubs" :key="s.id" :class="{on:intrSub===s.id}" @click="intrSub=s.id">{{s.name}}<span class="n" v-if="s.count!=null">{{s.count}}</span></a>
@@ -914,7 +929,7 @@ button.prefill:hover{color:var(--prefill-ink)}
             <td>{{v.lateral_events||''}}</td>
             <td><span class="tag" :class="v.registered?'p2':'undone'">{{v.registered?'已登记':'未登记'}}</span></td>
           </tr>
-          <tr v-if="intrOpen[v.ip]"><td colspan="12" style="background:var(--bg2,#F7F9FC);padding:12px">
+          <tr v-if="intrOpen[v.ip]"><td colspan="12" style="background:var(--bg2);padding:12px">
             <p style="margin:0 0 6px"><b>沦陷时间线</b>（{{v.timeline_total}} 条，显示前 {{v.timeline.length}}）：被外部攻击(entry) → 内对内横向(lateral) → 对外回连(beacon)</p>
             <div style="overflow:auto;max-height:220px"><table>
               <thead><tr><th>类型</th><th>时间</th><th>规则</th><th>方向</th><th>事件#</th></tr></thead>
@@ -947,7 +962,7 @@ button.prefill:hover{color:var(--prefill-ink)}
             <td class="wrapcell"><span class="tag plain" v-for="s in g.stages" :key="s" style="margin-right:4px">{{s}}</span></td>
             <td class="sub mono">{{g.first_time}} ~ {{g.last_time}}</td>
           </tr>
-          <tr v-if="intrOpen['L'+g.srcIp]"><td colspan="8" style="background:var(--bg2,#F7F9FC);padding:12px">
+          <tr v-if="intrOpen['L'+g.srcIp]"><td colspan="8" style="background:var(--bg2);padding:12px">
             <p class="wrapcell" style="margin:0 0 6px"><b>目标：</b><span class="mono">{{g.targets.join('、')}}</span>
               <template v-if="g.unreg_targets"> · <span style="color:var(--p1)">其中 {{g.unreg_targets}} 个未登记</span></template></p>
             <div style="overflow:auto;max-height:200px"><table>
@@ -1021,7 +1036,7 @@ button.prefill:hover{color:var(--prefill-ink)}
         <span class="tag p0">连接失败</span> <span class="sub">{{llmTest.error}}</span>
       </template>
     </div>
-    <p class="sub" style="margin-top:8px">模型名示例：DeepSeek 现役 <code>deepseek-flash</code> / <code>deepseek-v4-pro</code>（deepseek-chat 为已弃用兼容别名）；Ollama 填 <code>qwen2.5:7b</code> 等。思考参数：「跟随默认」对 flash 系自动关思考；「强制开启」可配强度（low / high / max）。confidence ≥ 95 且判定误报 → 自动写 verdict（verdict_source=llm_auto）；threat 只出建议等人工复核。</p>
+    <p class="sub mt8">模型名示例：DeepSeek 现役 <code>deepseek-flash</code> / <code>deepseek-v4-pro</code>（deepseek-chat 为已弃用兼容别名）；Ollama 填 <code>qwen2.5:7b</code> 等。思考参数：「跟随默认」对 flash 系自动关思考；「强制开启」可配强度（low / high / max）。confidence ≥ 95 且判定误报 → 自动写 verdict（verdict_source=llm_auto）；threat 只出建议等人工复核。</p>
   </div>
 
   <!-- v1.5.3 模型档案编辑弹层 -->
@@ -1047,7 +1062,7 @@ button.prefill:hover{color:var(--prefill-ink)}
         <label>代理（高级）</label><input type="text" v-model="llmProf.proxy" placeholder="留空=直连（国内 API 推荐）">
         <label>本地脱敏</label><label class="sw"><input type="checkbox" v-model="llmProf.sensitive_only_local"> 敏感载荷仅送本地模型</label>
       </div>
-      <div class="filterbar" style="margin-top:12px">
+      <div class="filterbar mt12">
         <button class="primary" @click="profSave" :disabled="profBusy">保存档案</button>
         <button @click="profModal=false">取消</button>
         <span class="sub" v-if="profSaveMsg">{{profSaveMsg}}</span>
@@ -1058,21 +1073,21 @@ button.prefill:hover{color:var(--prefill-ink)}
     <h3>提示词编辑器 <span class="sub">当前版本 <span class="tag plain">{{promptEd.version||'—'}}</span>
       <span v-if="promptEd.regress_pass===1" class="tag p2">回归通过</span><span v-else-if="promptEd.regress_pass!=null" class="tag undone">回归未过</span></span></h3>
     <textarea v-model="promptEd.template" style="min-height:180px" spellcheck="false"></textarea>
-    <div class="filterbar" style="margin-top:8px">
+    <div class="filterbar mt8">
       <button class="primary" @click="savePrompt" :disabled="promptBusy">保存为新版本</button>
       <button @click="runPromptRegress" :disabled="promptBusy">回归测试（golden_set）</button>
       <span class="sub">PUT 插入新版本行不覆盖历史；rate ≥ 90 才允许生效标记 regress_pass=1</span>
     </div>
-    <div v-if="regressRes" style="margin-top:12px">
+    < class="mt12"div v-if="regressRes">
       <p><b>回归结果：</b>总数 {{regressRes.total}} · 一致 {{regressRes.consistent}} ·
         通过率 <b class="mono" :style="{color:regressRes.rate>=90?'var(--ok)':'var(--p0)'}">{{regressRes.rate}}%</b>
         <span class="tag" :class="regressRes.rate>=90?'p2':'p0'">{{regressRes.rate>=90?'允许生效':'不允许生效'}}</span></p>
-      <table v-if="regressRes.diffs && regressRes.diffs.length" style="margin-top:8px">
+      < class="mt8"table v-if="regressRes.diffs && regressRes.diffs.length">
         <thead><tr><th>样例ID</th><th>原判定</th><th>新判定</th></tr></thead>
         <tbody><tr v-for="d in regressRes.diffs" :key="d.id" class="diffrow">
           <td class="mono">#{{d.id}}</td><td><span class="tag plain">{{d.old}}</span></td><td><span class="tag" :class="d.new===d.old?'p2':'p0'">{{d.new}}</span></td></tr></tbody>
       </table>
-      <p class="sub" v-else style="margin-top:6px">✔ 无反转样例</p>
+      <p class="sub mt6" v-else>✔ 无反转样例</p>
     </div>
   </div>
   <div class="card" v-if="opsSub==='iocs'">
@@ -1089,7 +1104,7 @@ button.prefill:hover{color:var(--prefill-ink)}
   <div class="card" v-if="opsSub==='prompt'">
     <h3>引擎回归（golden_set 保险丝）</h3>
     <button class="primary" @click="doRegress" :disabled="regressBusy">{{regressBusy?'运行中...':'运行 regress'}}</button>
-    <pre class="raw" v-if="regressOut" style="margin-top:10px">{{regressOut}}</pre>
+    <pre class="raw mt10" v-if="regressOut">{{regressOut}}</pre>
   </div>
   <div class="card" v-if="opsSub==='golden'">
     <h3>Golden Set（人工研判样本库 · {{golden.length}} 条）</h3>
