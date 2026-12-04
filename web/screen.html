@@ -184,7 +184,7 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 
   <!-- 底部趋势 -->
   <div class="panel bottom">
-    <h4>批次趋势<small>原始 / 事件 / P0 / P1</small></h4>
+    <h4>批次趋势<small>原始 / 事件走左轴 · P0/P1 走右轴</small></h4>
     <div class="chart" ref="chTrend"></div>
   </div>
 </div>
@@ -288,15 +288,19 @@ setup(){
   function mk2stack(name,opt){mk(name,opt);}
   function renderTrend(d,intoStack){
     const tr=d.trend||[];
+    /* P0/P1 独立右轴：原始告警 5 万量级会把它压成贴地线（与 index.html 近批次趋势同口径修复） */
     const opt={tooltip:{trigger:'axis'},legend:{textStyle:{color:'#BFD8FF',fontSize:16},top:2},
-      grid:{left:70,right:24,top:40,bottom:28},
+      grid:{left:70,right:56,top:40,bottom:28},
       xAxis:{type:'category',boundaryGap:false,data:tr.map(t=>t.date),axisLabel:{color:'#7E93B8',fontSize:15}},
-      yAxis:{type:'value',axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{lineStyle:{color:'#1E2C4A'}}},
+      yAxis:[
+        {type:'value',name:'原始/事件',nameTextStyle:{color:'#7E93B8'},axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{lineStyle:{color:'#1E2C4A'}}},
+        {type:'value',name:'P0/P1（右轴）',nameTextStyle:{color:'#7E93B8'},axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{show:false}}
+      ],
       series:[
         {name:'原始',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.n_raw),itemStyle:{color:C.blue},lineStyle:{width:3},areaStyle:{opacity:.12}},
         {name:'事件',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.n_events),itemStyle:{color:C.p2},lineStyle:{width:3}},
-        {name:'P0',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.p0),itemStyle:{color:C.p0},lineStyle:{width:3}},
-        {name:'P1',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.p1),itemStyle:{color:C.p1},lineStyle:{width:3}}]};
+        {name:'P0（右轴）',type:'line',smooth:true,symbolSize:7,yAxisIndex:1,data:tr.map(t=>t.p0),itemStyle:{color:C.p0},lineStyle:{width:3}},
+        {name:'P1（右轴）',type:'line',smooth:true,symbolSize:7,yAxisIndex:1,data:tr.map(t=>t.p1),itemStyle:{color:C.p1},lineStyle:{width:3}}]};
     mk(intoStack?'chStack':'chTrend',opt);
   }
   function renderAll(d){

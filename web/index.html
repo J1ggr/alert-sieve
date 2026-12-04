@@ -370,7 +370,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <div class="card grow"><h3>时段分布（点击下钻告警）</h3><div class="chart" ref="chHour"></div></div>
       <div class="card grow"><h3>攻击源 Top10（点击下钻告警）</h3><div class="chart" ref="chSrc"></div></div>
     </div>
-    <div class="card" v-if="st.trend && st.trend.length"><h3>近批次趋势</h3><div class="chart" ref="chTrend"></div></div>
+    <div class="card" v-if="st.trend && st.trend.length"><h3>近批次趋势 <span class="sub">P0/P1 走右轴（量级远小于原始告警，左轴 5 万级会把它压成贴地线）</span></h3><div class="chart" ref="chTrend"></div></div>
   </template>
 </section>
 
@@ -1354,7 +1354,8 @@ setup(){
       go('alerts');alGo(1);}});
   }
   function renderCharts(){
-    const C={P0:'#A32D2D',P1:'#854F0B',P2:'#3B6D11'};
+    /* 严重度色：与 :root 令牌 --p0/--p1/--p2 同源（ECharts 不解析 CSS 变量，此处镜像；改 CSS 时同步） */
+    const C={P0:'#A32D2D',P1:'#854F0B',P2:'#3B6D11',brand:'#1F4FA0',info:'#185FA5'};
     mkChart('chPie',{tooltip:{trigger:'item'},legend:{bottom:0},
       series:[{type:'pie',radius:['42%','68%'],
         data:st.by_priority.map(p=>({name:p.priority,value:p.n,itemStyle:{color:C[p.priority]||'#888'}})),
@@ -1370,12 +1371,18 @@ setup(){
       xAxis:{type:'value'},yAxis:{type:'category',data:st.top_src.map(s=>s.srcIp),inverse:true},
       series:[{type:'bar',data:st.top_src.map(s=>s.n),itemStyle:{color:'#A32D2D'},barMaxWidth:18}]});
     if(st.trend&&st.trend.length){
+      /* P0/P1 独立右轴：原始告警 5 万量级会把数百级的 P0/P1 压成贴地线，回答不了"P0 是否在增长"。
+         双轴有明确理由（量级差两个数量级）+ 清晰刻度（右轴标注 P0/P1、图例带"右轴"字样、splitLine 关闭防串轴误读）。 */
       mkChart('chTrend',{tooltip:{trigger:'axis'},legend:{bottom:0},
-        xAxis:{type:'category',data:st.trend.map(t=>t.date)},yAxis:{type:'value'},
-        series:[{name:'原始',type:'line',data:st.trend.map(t=>t.n_raw)},
-                {name:'事件',type:'line',data:st.trend.map(t=>t.n_events)},
-                {name:'P0',type:'line',data:st.trend.map(t=>t.p0),itemStyle:{color:C.P0}},
-                {name:'P1',type:'line',data:st.trend.map(t=>t.p1),itemStyle:{color:C.P1}}]});
+        xAxis:{type:'category',data:st.trend.map(t=>t.date)},
+        yAxis:[
+          {type:'value',name:'原始/事件',axisLabel:{formatter:v=>v>=10000?(v/10000)+'万':''+v}},
+          {type:'value',name:'P0/P1（右轴）',splitLine:{show:false}}
+        ],
+        series:[{name:'原始',type:'line',data:st.trend.map(t=>t.n_raw),itemStyle:{color:C.brand},lineStyle:{width:2}},
+                {name:'事件',type:'line',data:st.trend.map(t=>t.n_events),itemStyle:{color:C.info},lineStyle:{width:2}},
+                {name:'P0（右轴）',type:'line',yAxisIndex:1,data:st.trend.map(t=>t.p0),itemStyle:{color:C.P0},lineStyle:{width:2.5},symbolSize:6},
+                {name:'P1（右轴）',type:'line',yAxisIndex:1,data:st.trend.map(t=>t.p1),itemStyle:{color:C.P1},lineStyle:{width:2.5},symbolSize:6}]});
     }
     bindChartClicks();
   }
