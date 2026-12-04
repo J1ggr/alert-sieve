@@ -94,6 +94,7 @@ pre.raw{background:#1E2430;color:#D6E2F0;padding:12px;border-radius:8px;font:12p
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ellblk{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wrapcell{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.addrcell{white-space:nowrap;overflow:hidden}
 .tag,.sub,.mono,.rulename,.explain .formula{overflow-wrap:anywhere}
 /* ---- 事件看板行内折叠展开 ---- */
 td.expcell{cursor:pointer;text-align:center;user-select:none}
@@ -439,22 +440,21 @@ button.prefill:hover{color:#B26A00}
     <table v-if="events.length" style="table-layout:fixed"><thead><tr>
       <th style="width:34px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
       <th style="width:34px">详情</th>
-      <th style="width:150px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th>规则</th><th>源 → 目的</th><th style="width:50px">命中</th><th style="width:90px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
+      <th style="width:130px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th style="width:110px">规则</th><th>源 → 目的</th><th style="width:50px">命中</th><th style="width:110px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
       <tbody><template v-for="e in events" :key="e.id">
         <tr class="rowclick" @click="openEvent(e)">
           <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
           <td class="expcell" @click.stop="toggleEvExpand(e)" :title="evExpanded[e.id]?'点击折叠':'点击展开载荷与原始数据'">
             <span class="exparr" :class="{open:evExpanded[e.id]}">▸</span>
           </td>
-          <td class="mono ell" :title="e.time">{{e.time}}</td>
+          <td class="mono ell" style="font-size:11px" :title="e.time">{{e.time}}</td>
           <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk" style="font-size:11px" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
           <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
           <td class="mono"><b>{{e.score}}</b></td>
           <td class="ell" :title="e.ruleName">{{e.ruleName}}</td>
-          <td class="mono ell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort">{{e.srcIp}}:{{e.srcPort}} → {{e.destIp}}:{{e.destPort}}</td>
+          <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub" style="font-size:11px">:{{e.srcPort}}</span></template> → {{e.destIp}}<template v-if="e.destPort"><span class="sub" style="font-size:11px">:{{e.destPort}}</span></template></td>
           <td>{{e.hitCount}}</td>
-          <td class="wrapcell"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span>
-            <template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="'AI 研判建议（点左侧箭头展开详情）'">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
+          <td class="ell" :title="verdictText(e)+(llmTagC(e)?' · '+llmTagC(e).full+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTagC(e)"><span class="tag llmtag" :class="llmTagC(e).cls" :title="llmTagC(e).full+(e.llm_confidence!=null?' '+e.llm_confidence+'%':'')">{{llmTagC(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
           <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
         </tr>
         <tr v-if="evExpanded[e.id]" class="expandrow">
@@ -1414,6 +1414,19 @@ setup(){
     if(s==='uncertain') return {cls:'llm-unc',text:'AI? 待复核'};
     return null;
   }
+  /* 表格行内精简 AI 标签（研判卡/抽屉仍用完整版 llmTag，勿混用） */
+  function llmTagC(e){
+    const t=llmTag(e); if(!t) return null;
+    if(t.cls==='llm-threat') return {cls:t.cls,text:'AI✓',full:'AI 确证威胁'};
+    if(t.cls==='llm-fp') return {cls:t.cls,text:'AI✗',full:'AI 判误报'};
+    if(t.cls==='llm-unc') return {cls:t.cls,text:'AI?',full:'AI 待复核'};
+    return {cls:t.cls,text:t.text,full:t.text}; /* llm-done 已处置 */
+  }
+  /* 源→目的兜底：src IP 极端超长（如长 IPv6）时中段折叠，dst 侧保持完整 */
+  function srcFold(e){
+    const ip=String(e.srcIp||'');
+    return ip.length>15 ? ip.slice(0,8)+'…'+ip.slice(-4) : ip;
+  }
   /* v1.4：AI 效果口径（/api/llm/effect），摘要条/总览卡同源 */
   const aiEffect=reactive({ai_judged:0,auto_fp:0,ai_threat_pending:0,ai_uncertain:0,human_pending:0,queue_before:0,queue_removed_pct:0});
   async function loadAiEffect(){
@@ -2217,7 +2230,7 @@ setup(){
     evFilter,events,evSel,loadEvents,openEvent,openEventById,prioClass,verdictText,verdictClass,prioColor,
     evExpanded,toggleEvExpand,
     judge,doUndo,undoAvail,
-    llmTag,aiEffect,loadAiEffect,
+    llmTag,llmTagC,srcFold,aiEffect,loadAiEffect,
     chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
     triLlmTag,triPrefill,triLlmStage,triLlmExercise,
     triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,
