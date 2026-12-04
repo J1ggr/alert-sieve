@@ -14,8 +14,17 @@
 :root{
   --bg:#0B1220; --bg2:#0F1830; --panel:#111C33; --panel2:#15223D;
   --line:#1E2C4A; --ink:#D6E2F5; --sub:#7E93B8; --dim:#55688C;
+  /* ---- 严重度令牌（暗底适配变体，与 index.html :root 主令牌一一对应） ----
+     主应用浅色令牌            大屏暗色变体（暗底提亮一档保证对比度 ≥4.5:1）
+     --p0:#A32D2D  深红    →  --p0:#E5484D
+     --p1:#854F0B  深橙棕  →  --p1:#E8913A
+     --p2:#3B6D11  深绿    →  --p2:#2AB3A6
+     语义不变：P0=高危红 / P1=中危橙 / P2=低危绿；改主令牌语义时须同步此处映射。 */
   --p0:#E5484D; --p1:#E8913A; --p2:#2AB3A6; --blue:#4C8DFF; --gray:#64748B;
   --warn:#F5C542;
+  /* ---- 文字/底色辅助令牌（JS ECharts 运行时读取，见脚本头部 INK 映射） ---- */
+  --ink-hi:#BFD8FF;   /* 高亮文字（时钟/图例/Top 轴标签） */
+  --heat0:#15224A;    /* 热力渐变起点暗底色（中性，非严重度） */
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%;overflow:hidden;background:#060B16}
@@ -192,7 +201,13 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 
 <script>
 const {createApp,ref,reactive,computed,onMounted,onUnmounted}=Vue;
-const C={p0:'#E5484D',p1:'#E8913A',p2:'#2AB3A6',blue:'#4C8DFF',gray:'#64748B',warn:'#F5C542'};
+/* ---- 颜色单一来源：运行时从 :root 令牌读取（ECharts 不解析 CSS 变量，解析为 rgb 值） ----
+   C=严重度/语义色（对应 :root --p0/--p1/--p2/...，暗底提亮变体，映射注释见 :root）；
+   INK=文字/线/底色令牌。JS 内不再出现色值字面量，改令牌只动 :root。 */
+const _rs=getComputedStyle(document.documentElement);
+const cv=n=>_rs.getPropertyValue(n).trim();
+const C={p0:cv('--p0'),p1:cv('--p1'),p2:cv('--p2'),blue:cv('--blue'),gray:cv('--gray'),warn:cv('--warn')};
+const INK={hi:cv('--ink-hi'),ink:cv('--ink'),sub:cv('--sub'),dim:cv('--dim'),line:cv('--line'),bg:cv('--bg'),heat0:cv('--heat0')};
 createApp({
 setup(){
   /* ---- URL 参数 ---- */
@@ -264,10 +279,10 @@ setup(){
     const cls=(d.by_class_severity||[]).slice(0,12);
     if(rotIdx.value===1){ // 热力轮播视图
       mk('chStack',{tooltip:{},grid:{left:60,right:30,top:30,bottom:40},
-        xAxis:{type:'category',data:[...Array(24).keys()].map(String),axisLabel:{color:'#7E93B8',fontSize:15}},
-        yAxis:{type:'category',data:['事件数'],axisLabel:{color:'#7E93B8',fontSize:16}},
-        visualMap:{show:false,min:0,max:Math.max(...(d.by_hour||[{n:1}]).map(x=>x.n),1),inRange:{color:['#15224A','#2AB3A6','#E8913A','#E5484D']}},
-        series:[{type:'heatmap',data:(d.by_hour||[]).map(x=>[x.h,0,x.n]),label:{show:true,color:'#D6E2F5',fontSize:14,formatter:p=>p.value[2]||''},itemStyle:{borderColor:'#0B1220',borderWidth:2,borderRadius:3}}]});
+        xAxis:{type:'category',data:[...Array(24).keys()].map(String),axisLabel:{color:INK.sub,fontSize:15}},
+        yAxis:{type:'category',data:['事件数'],axisLabel:{color:INK.sub,fontSize:16}},
+        visualMap:{show:false,min:0,max:Math.max(...(d.by_hour||[{n:1}]).map(x=>x.n),1),inRange:{color:[INK.heat0,C.p2,C.p1,C.p0]}},
+        series:[{type:'heatmap',data:(d.by_hour||[]).map(x=>[x.h,0,x.n]),label:{show:true,color:INK.ink,fontSize:14,formatter:p=>p.value[2]||''},itemStyle:{borderColor:INK.bg,borderWidth:2,borderRadius:3}}]});
       return;
     }
     if(rotIdx.value===2){ // 趋势轮播视图
@@ -276,10 +291,10 @@ setup(){
     const cats=cls.map(x=>x.ruleId);
     mk2stack('chStack',{
       tooltip:{trigger:'axis',axisPointer:{type:'shadow'}},
-      legend:{textStyle:{color:'#BFD8FF',fontSize:17},top:2},
+      legend:{textStyle:{color:INK.hi,fontSize:17},top:2},
       grid:{left:90,right:24,top:44,bottom:30},
-      xAxis:{type:'category',data:cats,axisLabel:{color:'#7E93B8',fontSize:14,interval:0,rotate:cats.length>8?38:0}},
-      yAxis:{type:'value',name:'事件数',nameTextStyle:{color:'#7E93B8'},axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{lineStyle:{color:'#1E2C4A'}}},
+      xAxis:{type:'category',data:cats,axisLabel:{color:INK.sub,fontSize:14,interval:0,rotate:cats.length>8?38:0}},
+      yAxis:{type:'value',name:'事件数',nameTextStyle:{color:INK.sub},axisLabel:{color:INK.sub,fontSize:15},splitLine:{lineStyle:{color:INK.line}}},
       series:[
         {name:'P0',type:'bar',stack:'s',barMaxWidth:34,itemStyle:{color:C.p0},data:cls.map(x=>x['1']||0)},
         {name:'P1',type:'bar',stack:'s',barMaxWidth:34,itemStyle:{color:C.p1},data:cls.map(x=>x['2']||0)},
@@ -289,12 +304,12 @@ setup(){
   function renderTrend(d,intoStack){
     const tr=d.trend||[];
     /* P0/P1 独立右轴：原始告警 5 万量级会把它压成贴地线（与 index.html 近批次趋势同口径修复） */
-    const opt={tooltip:{trigger:'axis'},legend:{textStyle:{color:'#BFD8FF',fontSize:16},top:2},
+    const opt={tooltip:{trigger:'axis'},legend:{textStyle:{color:INK.hi,fontSize:16},top:2},
       grid:{left:70,right:56,top:40,bottom:28},
-      xAxis:{type:'category',boundaryGap:false,data:tr.map(t=>t.date),axisLabel:{color:'#7E93B8',fontSize:15}},
+      xAxis:{type:'category',boundaryGap:false,data:tr.map(t=>t.date),axisLabel:{color:INK.sub,fontSize:15}},
       yAxis:[
-        {type:'value',name:'原始/事件',nameTextStyle:{color:'#7E93B8'},axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{lineStyle:{color:'#1E2C4A'}}},
-        {type:'value',name:'P0/P1（右轴）',nameTextStyle:{color:'#7E93B8'},axisLabel:{color:'#7E93B8',fontSize:15},splitLine:{show:false}}
+        {type:'value',name:'原始/事件',nameTextStyle:{color:INK.sub},axisLabel:{color:INK.sub,fontSize:15},splitLine:{lineStyle:{color:INK.line}}},
+        {type:'value',name:'P0/P1（右轴）',nameTextStyle:{color:INK.sub},axisLabel:{color:INK.sub,fontSize:15},splitLine:{show:false}}
       ],
       series:[
         {name:'原始',type:'line',smooth:true,symbolSize:7,data:tr.map(t=>t.n_raw),itemStyle:{color:C.blue},lineStyle:{width:3},areaStyle:{opacity:.12}},
@@ -315,34 +330,34 @@ setup(){
     // 漏斗
     const fu=d.funnel||[];
     mk('chFunnel',{tooltip:{},series:[{type:'funnel',left:14,right:14,top:22,bottom:4,minSize:'20%',sort:'descending',gap:3,
-      label:{color:'#D6E2F5',fontSize:15,formatter:p=>p.name+' '+fmtC(p.value)},
+      label:{color:INK.ink,fontSize:15,formatter:p=>p.name+' '+fmtC(p.value)},
       data:fu.map(x=>({name:x.stage,value:x.v}))}]});
     // 保留率环
     const kr=(d.summary&&d.summary.keep_rate)||0;
     mk('chKeep',{series:[{type:'gauge',startAngle:210,endAngle:-30,min:0,max:100,center:['50%','56%'],radius:'92%',
       progress:{show:true,width:16,itemStyle:{color:C.p2}},axisLine:{lineStyle:{width:16,color:[[1,'#1E2C4A']]}},
       pointer:{show:false},axisTick:{show:false},splitLine:{show:false},
-      axisLabel:{color:'#7E93B8',fontSize:14,distance:20},
-      detail:{fontSize:34,color:'#D6E2F5',fontFamily:'Consolas',offsetCenter:[0,'8%'],formatter:v=>v.toFixed(1)+'%'},
-      title:{show:true,offsetCenter:[0,'52%'],color:'#7E93B8',fontSize:16},
+      axisLabel:{color:INK.sub,fontSize:14,distance:20},
+      detail:{fontSize:34,color:INK.ink,fontFamily:'Consolas',offsetCenter:[0,'8%'],formatter:v=>v.toFixed(1)+'%'},
+      title:{show:true,offsetCenter:[0,'52%'],color:INK.sub,fontSize:16},
       data:[{value:Math.min(kr,100),name:'事件保留率'}]}]});
     renderStack(d);
     // Top 攻击源/目标
     const barOpt=(list,color,unit)=>({tooltip:{},grid:{left:118,right:44,top:8,bottom:8},
       xAxis:{type:'value',show:false},yAxis:{type:'category',inverse:true,
-        data:list.map(x=>x.ip),axisLabel:{color:'#BFD8FF',fontSize:16},axisLine:{show:false},axisTick:{show:false}},
+        data:list.map(x=>x.ip),axisLabel:{color:INK.hi,fontSize:16},axisLine:{show:false},axisTick:{show:false}},
       series:[{type:'bar',barMaxWidth:14,data:list.map(x=>x.n),itemStyle:{color:color,borderRadius:[0,7,7,0]},
-        label:{show:true,position:'right',color:'#7E93B8',fontSize:15,formatter:p=>p.value+unit}}]});
+        label:{show:true,position:'right',color:INK.sub,fontSize:15,formatter:p=>p.value+unit}}]});
     mk('chSrc',barOpt((d.top_src||[]).slice(0,5),C.p0,''));
     mk('chDst',barOpt((d.top_dst||[]).slice(0,5),C.blue,''));
     // 热力
     const byH=d.by_hour||[]; const hm=new Map(byH.map(x=>[Number(x.h),x.n]));
     mk('chHeat',{tooltip:{},grid:{left:46,right:20,top:14,bottom:30},
-      xAxis:{type:'category',data:[...Array(24).keys()].map(String),axisLabel:{color:'#7E93B8',fontSize:13,interval:1},axisLine:{show:false},axisTick:{show:false}},
+      xAxis:{type:'category',data:[...Array(24).keys()].map(String),axisLabel:{color:INK.sub,fontSize:13,interval:1},axisLine:{show:false},axisTick:{show:false}},
       yAxis:{type:'category',data:[''],axisLabel:{show:false}},
-      visualMap:{show:false,min:0,max:Math.max(...byH.map(x=>x.n),1),inRange:{color:['#15224A','#2AB3A6','#E8913A','#E5484D']}},
+      visualMap:{show:false,min:0,max:Math.max(...byH.map(x=>x.n),1),inRange:{color:[INK.heat0,C.p2,C.p1,C.p0]}},
       series:[{type:'heatmap',data:[...Array(24).keys()].map(h=>[h,0,hm.get(h)||0]),
-        itemStyle:{borderColor:'#0B1220',borderWidth:2,borderRadius:3},
+        itemStyle:{borderColor:INK.bg,borderWidth:2,borderRadius:3},
         label:{show:false}}]});
     // 工单处置率仪表
     const done=(workflow.value['已处置']||0)+(workflow.value['已闭环']||0);
@@ -352,11 +367,11 @@ setup(){
       {type:'pie',radius:['55%','68%'],center:['50%','52%'],label:{show:false},silent:true,
         data:['待研判','研判中','已确认','已处置','已闭环'].map((k,i)=>({name:k,value:workflow.value[k]||0,
           itemStyle:{color:[C.blue,C.warn,C.p1,C.p2,C.gray][i]}})).filter(x=>x.value),
-        itemStyle:{borderColor:'#0B1220',borderWidth:2}},
+        itemStyle:{borderColor:INK.bg,borderWidth:2}},
       {type:'gauge',startAngle:210,endAngle:-30,min:0,max:100,center:['50%','52%'],radius:'62%',silent:true,
         progress:{show:false},axisLine:{show:false},pointer:{show:false},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},
         detail:{fontSize:34,color:C.p2,fontFamily:'Consolas',offsetCenter:[0,'-30%'],formatter:()=>rate+'%'},
-        title:{offsetCenter:[0,'62%'],color:'#7E93B8',fontSize:15},
+        title:{offsetCenter:[0,'62%'],color:INK.sub,fontSize:15},
         data:[{value:rate,name:'处置率'}]}]});
     renderTrend(d,false);
   }
