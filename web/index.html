@@ -689,22 +689,24 @@ button.prefill:hover{color:var(--prefill-ink)}
       <dt>分数构成</dt><dd>
         <div class="explain" v-if="evSel.score_explain">
           <div class="bar">
-            <span :style="{background:'var(--p0)',flex:evSel.score_explain.base}">基础 {{evSel.score_explain.base}}</span>
-            <span :style="{background:'var(--p1)',flex:evSel.score_explain.asset||0.001}">资产 {{evSel.score_explain.asset}}</span>
-            <span :style="{background:'var(--p2)',flex:evSel.score_explain.chain||0.001}">链 {{evSel.score_explain.chain}}</span>
+            <!-- 基础×资产×链是乘法因子，用中性品牌色阶，不复用严重度色 -->
+            <span :style="{background:'var(--seq-base)',flex:evSel.score_explain.base}">基础 {{evSel.score_explain.base}}</span>
+            <span :style="{background:'var(--seq-asset)',flex:evSel.score_explain.asset||0.001}">资产 {{evSel.score_explain.asset}}</span>
+            <span :style="{background:'var(--seq-chain)',flex:evSel.score_explain.chain||0.001}">链 {{evSel.score_explain.chain}}</span>
           </div>
           <div class="formula">{{evSel.score_explain.formula}}</div>
         </div><span v-else class="sub">—</span></dd>
       <dt>资产类别</dt><dd>{{evSel.assetClass||'—'}}</dd>
       <template v-if="evSel.llm_reason || evSel.llm_confidence!=null">
+        <!-- LLM 建议收敛为关键字段引用行：完整结论（reason/证据引用/判定时间）只保留在上方「AI 研判结果」区 -->
         <dt>LLM 建议</dt><dd>
-          <div v-if="evSel.llm_confidence!=null" style="margin-bottom:4px">置信度 <b class="mono">{{evSel.llm_confidence}}%</b>
-            <span class="sub ml10">判定来源 <span class="tag plain">{{evSel.verdict_source||'llm'}}</span></span>
-            <span class="sub ml10" v-if="evSel.llm_prompt_version">prompt v{{evSel.llm_prompt_version}}</span>
-            <span v-if="evSel.llm_kill_chain" class="stage-tag ml10" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'var(--stage-unknown)'}">杀伤链·{{evSel.llm_kill_chain}}</span>
-            <span v-if="evSel.llm_exercise" class="tag badge-exercise ml10">疑似演练</span></div>
-          <div v-if="evSel.llm_reason" style="white-space:pre-wrap;overflow-wrap:anywhere">{{evSel.llm_reason}}</div>
-          <div class="sub" v-else>无 reason 记录</div>
+          <span class="tag llmtag" :class="evLlmTag(evSel).cls">{{evLlmTag(evSel).text}}</span>
+          <span v-if="evSel.llm_confidence!=null" class="ml10">置信度 <b class="mono">{{evSel.llm_confidence}}%</b></span>
+          <span class="sub ml10">判定来源 <span class="tag plain">{{evSel.verdict_source||'llm'}}</span></span>
+          <span class="sub ml10" v-if="evSel.llm_prompt_version">prompt v{{evSel.llm_prompt_version}}</span>
+          <span v-if="evSel.llm_kill_chain" class="stage-tag ml10" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'var(--stage-unknown)'}">杀伤链·{{evSel.llm_kill_chain}}</span>
+          <span v-if="evSel.llm_exercise" class="tag badge-exercise ml10">疑似演练</span>
+          <span class="sub ml10" v-if="evSel.llm_reason">· 完整结论见上方「🤖 AI 研判结果」</span>
         </dd>
       </template>
       <dt>证据载荷</dt><dd><pre class="raw">{{evSel.raw_parsed_text}}</pre></dd>
@@ -744,9 +746,10 @@ button.prefill:hover{color:var(--prefill-ink)}
         <div class="mono sub" style="margin-bottom:10px">{{triCard.time}} · {{triCard.srcIp}}:{{triCard.srcPort}} → {{triCard.destIp}}:{{triCard.destPort}} · severity {{sevOf(triCard.severity)}} · 命中 {{triCard.hitCount}}</div>
         <div class="explain" v-if="triCard.score_explain">
           <div class="bar">
-            <span :style="{background:'var(--p0)',flex:triCard.score_explain.base}">基础 {{triCard.score_explain.base}}</span>
-            <span :style="{background:'var(--p1)',flex:triCard.score_explain.asset||0.001}">资产 {{triCard.score_explain.asset}}</span>
-            <span :style="{background:'var(--p2)',flex:triCard.score_explain.chain||0.001}">链 {{triCard.score_explain.chain}}</span>
+            <!-- 基础×资产×链是乘法因子，用中性品牌色阶，不复用严重度色 -->
+            <span :style="{background:'var(--seq-base)',flex:triCard.score_explain.base}">基础 {{triCard.score_explain.base}}</span>
+            <span :style="{background:'var(--seq-asset)',flex:triCard.score_explain.asset||0.001}">资产 {{triCard.score_explain.asset}}</span>
+            <span :style="{background:'var(--seq-chain)',flex:triCard.score_explain.chain||0.001}">链 {{triCard.score_explain.chain}}</span>
           </div>
           <div class="formula">{{triCard.score_explain.formula}}</div>
         </div>
