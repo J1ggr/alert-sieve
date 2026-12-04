@@ -990,6 +990,7 @@ def alert_detail(alert_id: int):
 @app.get("/api/events")
 def list_events(batch_id: int = 0, batch_ids: str = "", priority: str = "", q: str = "",
                 verdict: str = "", workflow: str = "", source: str = "",
+                ai_suggestion: str = "",
                 limit: int = 100, offset: int = 0):
     """v1.5.1：batch_ids（逗号分隔）为合并查看模式，优先于 batch_id"""
     batch_names = {}
@@ -1011,6 +1012,10 @@ def list_events(batch_id: int = 0, batch_ids: str = "", priority: str = "", q: s
         where, args = ["batch_id=?"], [batch_id]
     if priority:
         where.append("priority=?"); args.append(priority)
+    if ai_suggestion:
+        if ai_suggestion not in ("threat", "uncertain", "false_positive"):
+            raise HTTPException(400, "ai_suggestion 取值非法。下一步：使用 threat / uncertain / false_positive 之一，或留空查看全部")
+        where.append("llm_suggestion=?"); args.append(ai_suggestion)
     if source == "llm_pending":
         # 仅 LLM 待复核：LLM 已判定（含自动误报）但人工未处置
         where.append("verdict_source LIKE 'llm%'")

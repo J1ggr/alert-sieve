@@ -406,6 +406,7 @@ button.prefill:hover{color:#B26A00}
       <label>优先级</label><select v-model="evFilter.priority" style="width:100px"><option value="">全部</option><option>P0</option><option>P1</option><option>P2</option></select>
       <label>处置状态</label><select v-model="evFilter.verdict" style="width:130px"><option value="">全部</option><option value="unhandled">未处置</option><option value="confirmed">已确认</option><option value="false_positive">误报</option></select>
       <label>判定来源</label><select v-model="evFilter.src" style="width:150px" @change="evGo(1)"><option value="">全部</option><option value="llm_pending">仅 LLM 待复核</option><option value="llm">LLM 相关</option></select>
+      <label>AI 建议</label><select v-model="evFilter.ai_suggestion" style="width:120px" @change="evGo(1)"><option value="">全部</option><option value="threat">AI 确证威胁</option><option value="uncertain">AI 待复核</option><option value="false_positive">AI 误报</option></select>
       <input type="search" v-model="evFilter.q" placeholder="搜索 IP / 规则名 / 关键词" style="width:240px" @keyup.enter="evGo(1)">
       <button class="primary" @click="evGo(1)">查询</button>
       <button @click="go('triage')">进入研判模式 ★</button>
@@ -1394,7 +1395,7 @@ setup(){
   }
 
   /* ---------- 事件看板 ---------- */
-  const evFilter=reactive({priority:'',verdict:'',src:'',q:''});
+  const evFilter=reactive({priority:'',verdict:'',src:'',ai_suggestion:'',q:''});
   const events=ref([]); const evSel=ref(null);
   /* v1.4：llmtag 三态色标（threat 红/FP 蓝/uncertain 黄/人工灰优先） */
   function llmTag(e){
@@ -1485,6 +1486,7 @@ setup(){
       if(evFilter.priority)p.set('priority',evFilter.priority);
       if(evFilter.verdict)p.set('verdict',evFilter.verdict==='unhandled'?'_none':evFilter.verdict);
       if(evFilter.src)p.set('source',evFilter.src);
+      if(evFilter.ai_suggestion)p.set('ai_suggestion',evFilter.ai_suggestion);
       if(evFilter.q)p.set('q',evFilter.q);
       const d=await api('/events?'+p.toString());
       let rows=d.rows||[];
