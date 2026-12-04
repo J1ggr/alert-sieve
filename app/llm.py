@@ -377,12 +377,29 @@ def test(profile_id=None):
         _check_sensitive(cfg)
         _breaker_before_call()
         # 探针只验连通性：强制关思考（思考 token 会耗尽小预算导致空响应假阴性）
+        # 两级自适应探针：部分 OpenAI 兼容网关（MiniMax 风格，如 ncc）不认 DeepSeek 的
+        # {"thinking":{"type":"disabled"}} 参数且默认开思考，思维链会把 8-token 探针
+        # 预算吃光（content='' + finish_reason=length）→ 第一级空响应时用 512 tokens
+        # 对同一 probe_cfg 重探一次（同样强制 thinking=disabled，超时同样逻辑）；
+        # 两级都空才算失败。_post_chat 对空响应抛 LLMError("Provider 返回空响应…")，
+        # 故以该错误作为触发重探的信号。
         probe_cfg = dict(cfg); probe_cfg["thinking"] = "disabled"
-        content = _post_chat(probe_cfg, [{"role": "user", "content": "ping，只回 pong"}], 8,
-                             min(float(cfg.get("timeout", 60)), 30))
+        probe_msgs = [{"role": "user", "content": "ping，只回 pong"}]
+        probe_timeout = min(float(cfg.get("timeout", 60)), 30)
+        note = ""
+        try:
+            content = _post_chat(probe_cfg, probe_msgs, 8, probe_timeout)
+        except LLMError as ex:
+            if "空响应" not in str(ex):
+                raise  # 真 4xx/网络错误，放大预算无意义，直接判失败
+            content = _post_chat(probe_cfg, probe_msgs, 512, probe_timeout)
+            note = "思考型 Provider，探针已自适应放大预算"
         _breaker_on_success()
-        return {"ok": True, "latency_ms": int((time.time() - t0) * 1000),
-                "model": cfg.get("model", ""), "reply": str(content)[:40]}
+        result = {"ok": True, "latency_ms": int((time.time() - t0) * 1000),
+                  "model": cfg.get("model", ""), "reply": str(content)[:40]}
+        if note:
+            result["note"] = note
+        return result
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "latency_ms": int((time.time() - t0) * 1000),
                 "model": cfg.get("model", ""), "error": str(ex)[:300]}
