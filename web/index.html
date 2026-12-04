@@ -62,6 +62,7 @@
   /* ---- 品牌与焦点 ---- */
   --brand:#1F4FA0;
   --focus:#1F4FA0;
+  --header-bg:#14315C;  /* 顶栏品牌色 */
   /* ---- 信息条 / 批量条 / 合并条 ---- */
   --info-bg:#F5F9FF;
   --info-line:#C9DCFF;
@@ -115,13 +116,21 @@ body{font:var(--fs-14)/1.5 "Microsoft YaHei",system-ui,sans-serif;background:var
 [v-cloak]{display:none}
 /* 键盘焦点环：全局补偿；鼠标点击表单元素不显示（维持基线观感） */
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-header{background:var(--card);border-bottom:1px solid var(--line);padding:0 24px;display:flex;align-items:center;gap:24px;height:52px;position:sticky;top:0;z-index:20}
-header h1{font-size:var(--fs-17);white-space:nowrap}
+header{background:var(--header-bg);border-bottom:1px solid rgba(255,255,255,.08);padding:0 24px;display:flex;align-items:center;gap:24px;height:52px;position:sticky;top:0;z-index:20}
+/* ---- 品牌区：三层渐窄漏斗线框 + 高亮菱形（筛出的信号）+ 双行字标 ---- */
+.brand{display:flex;align-items:center;gap:9px;flex:none}
+.brand-logo{display:block;flex:none}
+.brand-word{display:flex;flex-direction:column;justify-content:center;gap:1px}
+.brand-name{color:#FFFFFF;font-weight:600;font-size:var(--fs-15);line-height:1.15;letter-spacing:.2px;white-space:nowrap}
+.brand-sub{display:block;color:rgba(255,255,255,.62);font-size:var(--fs-11);line-height:1.15;white-space:nowrap}
 nav{display:flex;gap:4px;flex:1}
-nav a{padding:6px 14px;border-radius:var(--r-6);cursor:pointer;color:var(--sub);user-select:none;white-space:nowrap}
-nav a:hover{background:var(--surface-hover);color:var(--ink)}
-nav a.on{background:var(--brand);color:var(--ink-inverse)}
+nav a{padding:6px 14px;border-radius:var(--r-6);cursor:pointer;color:rgba(255,255,255,.72);user-select:none;white-space:nowrap}
+nav a:hover{background:rgba(255,255,255,.12);color:#FFFFFF}
+nav a.on{background:rgba(255,255,255,.18);color:#FFFFFF}
 nav a .kbdhint{font-size:var(--fs-11);opacity:.75;margin-left:4px}
+/* 顶栏批次下拉深底适配（原生 option 回退浅底深字，保证下拉列表可读） */
+header select{background:rgba(255,255,255,.08);color:#FFFFFF;border-color:rgba(255,255,255,.25)}
+header select option{color:var(--ink);background:#FFFFFF}
 .subtabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
 .subtabs a{padding:5px 14px;border-radius:var(--r-6);cursor:pointer;color:var(--sub);user-select:none;white-space:nowrap;font-size:var(--fs-13);border:1px solid var(--line);background:var(--card)}
 .subtabs a:hover{color:var(--ink);border-color:var(--sub)}
@@ -319,7 +328,20 @@ button.prefill:hover{color:var(--prefill-ink)}
 <body>
 <div id="app" v-cloak>
 <header>
-  <h1>告警研判平台</h1>
+  <div class="brand" title="Alert Sieve · 告警研判平台">
+    <svg class="brand-logo" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" focusable="false">
+      <!-- 三层渐窄漏斗线框 -->
+      <path d="M3.5 4 H22.5 L19.8 8.2 H6.2 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M6.5 10 H19.5 L16.5 16 H9.5 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M10.8 18.5 H15.2 L13.4 22 H12.6 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
+      <!-- 高亮菱形：筛出的信号 -->
+      <path d="M13 10.4 L15.6 13 L13 15.6 L10.4 13 Z" fill="#66A3FF"/>
+    </svg>
+    <div class="brand-word">
+      <span class="brand-name">Alert Sieve</span>
+      <span class="brand-sub">告警研判</span>
+    </div>
+  </div>
   <nav>
     <!-- P5.5：页签可键盘到达（原 a 无 href 不进 Tab 序），Enter 激活后焦点显式移入新 section -->
     <a v-for="t in tabs" :key="t.id" :class="{on:tab===t.id}" tabindex="0" @click="go(t.id)" @keydown.enter="go(t.id)">{{t.name}}<span class="kbdhint" v-if="t.hint">{{t.hint}}</span></a>
