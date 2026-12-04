@@ -1382,7 +1382,8 @@ setup(){
       series:[{type:'line',data:st.by_hour.map(h=>h.n),smooth:true,areaStyle:{opacity:.15},itemStyle:{color:'#1F4FA0'}}]});
     mkChart('chSrc',{tooltip:{},grid:{left:130,right:30,bottom:30,top:20},
       xAxis:{type:'value'},yAxis:{type:'category',data:st.top_src.map(s=>s.srcIp),inverse:true},
-      series:[{type:'bar',data:st.top_src.map(s=>s.n),itemStyle:{color:'#A32D2D'},barMaxWidth:18}]});
+      /* 攻击源 Top10 与子类型 Top10 统一用品牌蓝（中性主数据色）；红色只留给严重度警示语义 */
+      series:[{type:'bar',data:st.top_src.map(s=>s.n),itemStyle:{color:'#1F4FA0'},barMaxWidth:18}]});
     if(st.trend&&st.trend.length){
       /* P0/P1 独立右轴：原始告警 5 万量级会把数百级的 P0/P1 压成贴地线，回答不了"P0 是否在增长"。
          双轴有明确理由（量级差两个数量级）+ 清晰刻度（右轴标注 P0/P1、图例带"右轴"字样、splitLine 关闭防串轴误读）。 */

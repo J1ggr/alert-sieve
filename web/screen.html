@@ -68,7 +68,8 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 .bn.flip .nm{animation:sflip .5s}
 @keyframes sflip{0%{transform:rotateX(90deg);opacity:0}100%{transform:rotateX(0);opacity:1}}
 /* ---- P0 播报 ---- */
-.scrollwrap{flex:none;height:118px;overflow:hidden;position:relative;border-top:1px dashed var(--line)}
+/* 高度按 3 行完整渲染计算（行高≈40px×3=120px）：原 118px 硬裁第三行 */
+.scrollwrap{flex:none;height:128px;overflow:hidden;position:relative;border-top:1px dashed var(--line)}
 .scrollwrap::before,.scrollwrap::after{content:'';position:absolute;left:0;right:0;height:26px;z-index:2;pointer-events:none}
 .scrollwrap::before{top:0;background:linear-gradient(180deg,var(--panel),transparent)}
 .scrollwrap::after{bottom:0;background:linear-gradient(0deg,var(--panel),transparent)}
@@ -134,7 +135,7 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
         <h4>{{midTitle}}</h4>
         <div class="chart" ref="chStack"></div>
       </div>
-      <div class="panel" style="flex:none;height:190px">
+      <div class="panel" style="flex:none;height:200px">
         <h4>P0 高危实时播报<small>最新 {{p0Scroll.length}} 条 · 悬停暂停</small></h4>
         <div class="scrollwrap">
           <div class="scrolllist" v-if="p0Scroll.length">
@@ -330,7 +331,8 @@ setup(){
     // 漏斗
     const fu=d.funnel||[];
     mk('chFunnel',{tooltip:{},series:[{type:'funnel',left:14,right:14,top:22,bottom:4,minSize:'20%',sort:'descending',gap:3,
-      label:{color:INK.ink,fontSize:15,formatter:p=>p.name+' '+fmtC(p.value)},
+      /* 标签内嵌：外置标签在 430px 面板里溢出到漏斗右侧重叠 */
+      label:{position:'inside',color:INK.ink,fontSize:14,formatter:p=>p.name+' '+fmtC(p.value)},
       data:fu.map(x=>({name:x.stage,value:x.v}))}]});
     // 保留率环
     const kr=(d.summary&&d.summary.keep_rate)||0;
