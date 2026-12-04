@@ -531,8 +531,8 @@ button.prefill:hover{color:var(--prefill-ink)}
     <textarea v-model="assetJson" placeholder='粘贴资产 JSON 数组...'></textarea>
     <button class="primary mt8" :disabled="!assetJson.trim()" @click="importAssets">导入资产</button>
     <div style="margin-top:14px" v-if="assets.length">
-      <table style="table-layout:fixed"><thead><tr><th style="width:60px">类型</th><th style="width:190px">值</th><th>名称</th><th style="width:90px">zone</th><th style="width:80px">等级</th><th style="width:90px">责任人</th><th style="width:90px">assetClass</th><th style="width:150px">端口画像</th><th style="width:150px">过期</th></tr></thead>
-      <tbody><tr v-for="a in assets" :key="a.id"><td>{{a.type}}</td><td class="mono ell" :title="a.value">{{a.value}}</td><td class="ell" :title="a.name">{{a.name}}</td><td class="mono">{{a.zone||''}}</td><td>{{a.level}}</td><td>{{a.owner}}</td><td>{{a.assetClass}}</td><td class="mono ell" :title="a.ports||''">{{a.ports||''}}</td><td class="mono">{{a.expires_at}}</td></tr></tbody></table>
+      <table style="table-layout:fixed"><thead><tr><th style="width:60px">类型</th><th style="width:190px">值</th><th>名称</th><th style="width:90px">zone</th><th style="width:130px">等级</th><th style="width:150px">责任人</th><th style="width:110px">assetClass</th><th style="width:150px">端口画像</th><th style="width:150px">过期</th></tr></thead>
+      <tbody><tr v-for="a in assets" :key="a.id"><td class="ell" :title="a.type">{{a.type}}</td><td class="mono ell" :title="a.value">{{a.value}}</td><td class="ell" :title="a.name">{{a.name}}</td><td class="mono ell" :title="a.zone||''">{{a.zone||''}}</td><td class="wrapcell">{{a.level}}</td><td class="wrapcell">{{a.owner}}</td><td class="ell" :title="a.assetClass">{{a.assetClass}}</td><td class="mono ell" :title="a.ports||''">{{a.ports||''}}</td><td class="mono ell" :title="a.expires_at">{{a.expires_at}}</td></tr></tbody></table>
     </div>
     <div v-else class="empty"><p>资产表为空</p><p class="sub">上传台账用 AI 整理，或粘贴 JSON；资产等级参与 B2 分数构成，网段用于内网视角判定</p></div>
   </div>
