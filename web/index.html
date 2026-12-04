@@ -90,6 +90,11 @@ tbody tr.rowclick:hover{background:#F0F4FA}
 .detail-grid dt{color:var(--sub)}
 .detail-grid dd{word-break:break-all}
 pre.raw{background:#1E2430;color:#D6E2F0;padding:12px;border-radius:8px;font:12px Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto}
+/* ---- 溢出治理：fixed 表格截断悬浮 / 正文长串换行（只治溢出，不改视觉） ---- */
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ellblk{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrapcell{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.tag,.sub,.mono,.rulename,.explain .formula{overflow-wrap:anywhere}
 /* ---- 事件看板行内折叠展开 ---- */
 td.expcell{cursor:pointer;text-align:center;user-select:none}
 .exparr{display:inline-block;transition:transform .18s;color:var(--brand);font-size:15px;font-weight:700}
@@ -319,7 +324,7 @@ button.prefill:hover{color:#B26A00}
     <table v-if="batches.length" style="table-layout:fixed"><thead><tr><th style="width:34px" title="勾选多个批次合并查看"></th><th style="width:44px">ID</th><th>批次名</th><th style="width:150px">时间</th><th style="width:64px">状态</th><th style="width:60px">原始</th><th style="width:60px">事件</th><th style="width:46px">P0</th><th style="width:46px">P1</th><th style="width:60px">去重丢弃</th><th style="width:260px">文件清单（行数/去重）</th><th style="width:150px">操作</th></tr></thead>
       <tbody><tr v-for="b in batches" :key="b.id">
         <td @click.stop><input type="checkbox" v-model="chkBatch[b.id]"></td>
-        <td>{{b.id}}</td><td>{{b.name}}</td><td class="mono">{{b.created_at}}</td>
+        <td>{{b.id}}</td><td class="ell" :title="b.name">{{b.name}}</td><td class="mono">{{b.created_at}}</td>
         <td><span class="tag" :class="b.status==='done'?'p2':b.status==='failed'?'p0':'undone'">{{b.status}}</span></td>
         <td>{{fmt(b.n_raw)}}</td><td>{{fmt(b.n_events)}}</td><td class="mono" style="color:var(--p0)">{{b.p0}}</td><td class="mono" style="color:var(--p1)">{{b.p1}}</td>
         <td>{{b.dedup_total}}</td>
@@ -338,8 +343,8 @@ button.prefill:hover{color:#B26A00}
       <span class="sub" v-if="assetStdInvalid.length" style="color:var(--p1)">无效 {{assetStdInvalid.length}} 行（明细见下方）</span>
     </div>
     <div v-if="assetStdInvalid.length" style="margin-top:8px">
-      <table><thead><tr><th style="width:70px">行号</th><th>失败原因</th><th>内容摘录</th></tr></thead>
-      <tbody><tr v-for="(x,i) in assetStdInvalid" :key="i"><td class="mono">{{x.row}}</td><td>{{x.reason}}</td><td class="mono sub">{{x.raw}}</td></tr></tbody></table>
+      <table style="table-layout:fixed"><thead><tr><th style="width:70px">行号</th><th>失败原因</th><th style="width:320px">内容摘录</th></tr></thead>
+      <tbody><tr v-for="(x,i) in assetStdInvalid" :key="i"><td class="mono">{{x.row}}</td><td class="wrapcell">{{x.reason}}</td><td class="mono sub ell" :title="x.raw">{{x.raw}}</td></tr></tbody></table>
     </div>
     <div style="border-top:1px dashed var(--line);margin:12px 0 8px;padding-top:8px">
       <p class="sub" style="margin:0 0 8px"><b>方式二：单条添加</b>——资产较少时直接表单录入（单 IP 类型支持逗号分隔一次录多条）：</p>
@@ -386,8 +391,8 @@ button.prefill:hover{color:#B26A00}
     <textarea v-model="assetJson" placeholder='粘贴资产 JSON 数组...'></textarea>
     <button class="primary" style="margin-top:8px" :disabled="!assetJson.trim()" @click="importAssets">导入资产</button>
     <div style="margin-top:14px" v-if="assets.length">
-      <table><thead><tr><th>类型</th><th>值</th><th>名称</th><th>zone</th><th>等级</th><th>责任人</th><th>assetClass</th><th>端口画像</th><th>过期</th></tr></thead>
-      <tbody><tr v-for="a in assets" :key="a.id"><td>{{a.type}}</td><td class="mono">{{a.value}}</td><td>{{a.name}}</td><td class="mono">{{a.zone||''}}</td><td>{{a.level}}</td><td>{{a.owner}}</td><td>{{a.assetClass}}</td><td class="mono">{{a.ports||''}}</td><td class="mono">{{a.expires_at}}</td></tr></tbody></table>
+      <table style="table-layout:fixed"><thead><tr><th style="width:60px">类型</th><th style="width:190px">值</th><th>名称</th><th style="width:90px">zone</th><th style="width:80px">等级</th><th style="width:90px">责任人</th><th style="width:90px">assetClass</th><th style="width:150px">端口画像</th><th style="width:150px">过期</th></tr></thead>
+      <tbody><tr v-for="a in assets" :key="a.id"><td>{{a.type}}</td><td class="mono ell" :title="a.value">{{a.value}}</td><td class="ell" :title="a.name">{{a.name}}</td><td class="mono">{{a.zone||''}}</td><td>{{a.level}}</td><td>{{a.owner}}</td><td>{{a.assetClass}}</td><td class="mono ell" :title="a.ports||''">{{a.ports||''}}</td><td class="mono">{{a.expires_at}}</td></tr></tbody></table>
     </div>
     <div v-else class="empty"><p>资产表为空</p><p class="sub">上传台账用 AI 整理，或粘贴 JSON；资产等级参与 B2 分数构成，网段用于内网视角判定</p></div>
   </div>
@@ -431,24 +436,24 @@ button.prefill:hover{color:#B26A00}
       </template>
       <button @click="clearEvChecked">取消选择</button>
     </div>
-    <table v-if="events.length"><thead><tr>
+    <table v-if="events.length" style="table-layout:fixed"><thead><tr>
       <th style="width:34px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
-      <th style="width:44px">详情</th>
-      <th>时间</th><th v-if="mergeMode">批次</th><th>优先级</th><th>分数</th><th>规则</th><th>源 → 目的</th><th>命中</th><th>处置状态</th><th>工单状态</th></tr></thead>
+      <th style="width:34px">详情</th>
+      <th style="width:150px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th>规则</th><th>源 → 目的</th><th style="width:50px">命中</th><th style="width:90px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
       <tbody><template v-for="e in events" :key="e.id">
         <tr class="rowclick" @click="openEvent(e)">
           <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
           <td class="expcell" @click.stop="toggleEvExpand(e)" :title="evExpanded[e.id]?'点击折叠':'点击展开载荷与原始数据'">
             <span class="exparr" :class="{open:evExpanded[e.id]}">▸</span>
           </td>
-          <td class="mono">{{e.time}}</td>
-          <td v-if="mergeMode" class="sub mono">#{{e.batch_id}}<br><span style="font-size:11px">{{(mergeNames[e.batch_id]||'').slice(0,10)}}</span></td>
+          <td class="mono ell" :title="e.time">{{e.time}}</td>
+          <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk" style="font-size:11px" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
           <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
           <td class="mono"><b>{{e.score}}</b></td>
-          <td>{{e.ruleName}}</td>
-          <td class="mono">{{e.srcIp}}:{{e.srcPort}} → {{e.destIp}}:{{e.destPort}}</td>
+          <td class="ell" :title="e.ruleName">{{e.ruleName}}</td>
+          <td class="mono ell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort">{{e.srcIp}}:{{e.srcPort}} → {{e.destIp}}:{{e.destPort}}</td>
           <td>{{e.hitCount}}</td>
-          <td><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span>
+          <td class="wrapcell"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span>
             <template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="'AI 研判建议（点左侧箭头展开详情）'">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
           <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
         </tr>
@@ -536,7 +541,7 @@ button.prefill:hover{color:#B26A00}
           <span v-if="evSel.llm_confidence!=null">置信度 <b class="mono">{{evSel.llm_confidence}}%</b></span>
           <span v-if="evSel.llm_kill_chain" class="stage-tag" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'#64748B'}">杀伤链·{{evSel.llm_kill_chain}}</span>
         </div>
-        <div v-if="evSel.llm_reason" style="margin-top:6px;white-space:pre-wrap">{{evSel.llm_reason}}</div>
+        <div v-if="evSel.llm_reason" style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">{{evSel.llm_reason}}</div>
         <div v-if="evLlmRefs(evSel).length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <span class="sub">引用证据：</span>
           <span class="tag plain mono" v-for="r in evLlmRefs(evSel)" :key="r">{{r}}</span>
@@ -566,15 +571,15 @@ button.prefill:hover{color:#B26A00}
             <span class="sub" style="margin-left:10px" v-if="evSel.llm_prompt_version">prompt v{{evSel.llm_prompt_version}}</span>
             <span v-if="evSel.llm_kill_chain" class="stage-tag" style="margin-left:10px" :style="{background:STAGE_COLORS[evSel.llm_kill_chain]||'#64748B'}">杀伤链·{{evSel.llm_kill_chain}}</span>
             <span v-if="evSel.llm_exercise" class="tag badge-exercise" style="margin-left:10px">疑似演练</span></div>
-          <div v-if="evSel.llm_reason" style="white-space:pre-wrap">{{evSel.llm_reason}}</div>
+          <div v-if="evSel.llm_reason" style="white-space:pre-wrap;overflow-wrap:anywhere">{{evSel.llm_reason}}</div>
           <div class="sub" v-else>无 reason 记录</div>
         </dd>
       </template>
       <dt>证据载荷</dt><dd><pre class="raw">{{evSel.raw_parsed_text}}</pre></dd>
       <dt>原始行</dt><dd><pre class="raw">{{evSel.raw}}</pre></dd>
       <dt>关联事件</dt><dd>
-        <table v-if="evSel.related && evSel.related.length"><thead><tr><th>时间</th><th>优先级</th><th>分数</th><th>规则</th></tr></thead>
-          <tbody><tr v-for="r in evSel.related" :key="r.id" class="rowclick" @click="openDrawerById(r.id)"><td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td>{{r.ruleName}}</td></tr></tbody></table>
+        <table v-if="evSel.related && evSel.related.length" style="table-layout:fixed"><thead><tr><th style="width:140px">时间</th><th style="width:70px">优先级</th><th style="width:50px">分数</th><th>规则</th></tr></thead>
+          <tbody><tr v-for="r in evSel.related" :key="r.id" class="rowclick" @click="openDrawerById(r.id)"><td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td class="ell" :title="r.ruleName">{{r.ruleName}}</td></tr></tbody></table>
         <span v-else class="sub">无同源关联事件</span></dd>
     </dl>
   </div>
@@ -635,7 +640,7 @@ button.prefill:hover{color:#B26A00}
           </div>
           <div style="margin-top:6px">置信度 <b class="mono">{{triLlmRes.confidence}}%</b>
             <span class="sub" v-if="triLlmRes.category_suggest" style="margin-left:10px">分类建议 <span class="mono">{{triLlmRes.category_suggest}}</span></span></div>
-          <div style="margin-top:6px;white-space:pre-wrap">{{triLlmRes.reason}}</div>
+          <div style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">{{triLlmRes.reason}}</div>
           <div class="refs" v-if="triLlmRes.evidence_refs && triLlmRes.evidence_refs.length">
             <span class="sub">引用证据：</span>
             <span class="tag plain mono" v-for="r in triLlmRes.evidence_refs" :key="r">{{r}}</span>
@@ -702,11 +707,11 @@ button.prefill:hover{color:#B26A00}
       <label v-for="c in alCols" :key="c.k"><input type="checkbox" v-model="c.on" @change="saveCols"> {{c.name}}</label>
       <span class="sub">列布局按批次模板记忆</span>
     </div>
-    <table v-if="alRows.length"><thead><tr>
-      <th v-for="c in alColsOn" :key="c.k" class="sortable" @click="alSort(c.k)">{{c.name}} {{alSortMark(c.k)}}</th>
+    <table v-if="alRows.length" style="table-layout:fixed"><thead><tr>
+      <th v-for="c in alColsOn" :key="c.k" class="sortable" :style="alColStyle(c.k)" @click="alSort(c.k)">{{c.name}} {{alSortMark(c.k)}}</th>
     </tr></thead>
     <tbody><tr v-for="r in alRows" :key="r.id" class="rowclick" @click="openAlert(r)">
-      <td v-for="c in alColsOn" :key="c.k" :class="c.k==='time'||c.k.endsWith('Ip')?'mono':''">{{r[c.k]}}</td>
+      <td v-for="c in alColsOn" :key="c.k" :class="[(c.k==='time'||c.k.endsWith('Ip'))?'mono':'','ell']" :title="String(r[c.k]==null?'':r[c.k])">{{r[c.k]}}</td>
     </tr></tbody></table>
     <div v-else class="empty"><div class="big">📋</div><p>没有符合条件的告警</p>
       <button class="primary" @click="resetAlFilter">清除筛选</button>
@@ -771,7 +776,7 @@ button.prefill:hover{color:#B26A00}
                 <span class="stage-tag" v-for="s in c.stage_sequence" :key="s" :style="{background:STAGE_COLORS[s]||'#64748B'}">{{s}}</span>
               </div>
               <div class="sub mono" style="margin-top:4px">{{c.first_time}} ~ {{c.last_time}}（跨度 {{c.span_hours}}h）</div>
-              <div class="sub mono" style="margin-top:2px">被攻击目标（{{(c.targets||[]).length}} 个目的 IP）：{{(c.targets||[]).join('，')}}</div>
+              <div class="sub mono wrapcell" style="margin-top:2px">被攻击目标（{{(c.targets||[]).length}} 个目的 IP）：{{(c.targets||[]).join('，')}}</div>
             </div>
           </div>
         </div>
@@ -808,11 +813,11 @@ button.prefill:hover{color:#B26A00}
     </div>
     <div class="card" v-if="intrSub==='victims'">
       <h3>沦陷资产榜 <span class="sub">双重证据=被打过且发起过横向 · 评分：双重40 跨区25 端口异常20 + P0×5（封顶100）· 点行展开时间线</span></h3>
-      <table v-if="intr.victims.length"><thead><tr>
-        <th>#</th><th>资产 IP</th><th>名称</th><th>zone</th><th>评分</th><th>证据</th><th>被攻击</th><th>规则</th><th>攻击源</th><th>P0</th><th>横向</th><th>登记</th></tr></thead>
+      <table v-if="intr.victims.length" style="table-layout:fixed"><thead><tr>
+        <th style="width:40px">#</th><th style="width:130px">资产 IP</th><th>名称</th><th style="width:70px">zone</th><th style="width:56px">评分</th><th style="width:110px">证据</th><th style="width:60px">被攻击</th><th style="width:60px">规则</th><th style="width:60px">攻击源</th><th style="width:40px">P0</th><th style="width:60px">横向</th><th style="width:70px">登记</th></tr></thead>
         <tbody><template v-for="(v,vi) in intr.victims" :key="v.ip">
           <tr @click="intrToggle(v.ip)" style="cursor:pointer" :class="{statFlip:false}">
-            <td class="mono">{{vi+1}}</td><td class="mono"><b>{{v.ip}}</b></td><td>{{v.asset_name||'—'}}</td>
+            <td class="mono">{{vi+1}}</td><td class="mono"><b>{{v.ip}}</b></td><td class="ell" :title="v.asset_name||'—'">{{v.asset_name||'—'}}</td>
             <td><span class="tag plain">{{v.zone}}</span></td><td class="mono"><b style="color:var(--p0)">{{v.score}}</b></td>
             <td><span class="tag p0" v-if="v.dual_evidence" title="被打过且发起过横向">双重</span>
                 <span class="tag p1" v-if="v.cross_zone" :title="'跨区 '+v.cross_zone_n+' 次'">跨区</span>
@@ -832,10 +837,10 @@ button.prefill:hover{color:#B26A00}
                 <td class="mono">{{t.srcIp}} → {{t.destIp}}:{{t.destPort}}</td>
                 <td><a href="javascript:void(0)" @click.stop="openEventById(t.id)">#{{t.id}}</a></td></tr></tbody></table></div>
             <p style="margin:8px 0 4px"><b>入口候选</b>（外→内指向它，时间序推断）：</p>
-            <p class="sub" v-if="v.entry_candidates.length"><span class="mono" v-for="t in v.entry_candidates" :key="t.id">{{t.time}} {{t.srcIp}} {{t.ruleName}}；</span></p>
+            <p class="sub wrapcell" v-if="v.entry_candidates.length"><span class="mono" v-for="t in v.entry_candidates" :key="t.id">{{t.time}} {{t.srcIp}} {{t.ruleName}}；</span></p>
             <p class="sub" v-else>无外→内告警指向该资产（入口未知：可能是未覆盖路径进入）</p>
             <p style="margin:8px 0 4px"><b>回连候选</b>（它→外）：</p>
-            <p class="sub" v-if="v.beacon_candidates.length"><span class="mono" v-for="t in v.beacon_candidates" :key="t.id">{{t.time}} {{t.destIp}}:{{t.destPort}} {{t.ruleName}}；</span></p>
+            <p class="sub wrapcell" v-if="v.beacon_candidates.length"><span class="mono" v-for="t in v.beacon_candidates" :key="t.id">{{t.time}} {{t.destIp}}:{{t.destPort}} {{t.ruleName}}；</span></p>
             <p class="sub" v-else>无内→外告警</p>
           </td></tr>
         </template></tbody></table>
@@ -843,20 +848,20 @@ button.prefill:hover{color:#B26A00}
     </div>
     <div class="card" v-if="intrSub==='laterals'">
       <h3>内对内横向链 <span class="sub">按源 IP 聚合 · 跨区/端口异常优先展示 · 点行展开样例</span></h3>
-      <table v-if="intr.laterals.length"><thead><tr>
-        <th>横向源</th><th>名称/zone</th><th>事件</th><th>目标</th><th>跨区</th><th>端口异常</th><th>阶段序列</th><th>时间跨度</th></tr></thead>
+      <table v-if="intr.laterals.length" style="table-layout:fixed"><thead><tr>
+        <th style="width:130px">横向源</th><th>名称/zone</th><th style="width:56px">事件</th><th style="width:56px">目标</th><th style="width:56px">跨区</th><th style="width:70px">端口异常</th><th>阶段序列</th><th style="width:150px">时间跨度</th></tr></thead>
         <tbody><template v-for="g in intr.laterals" :key="g.srcIp">
           <tr @click="intrToggle('L'+g.srcIp)" style="cursor:pointer">
             <td class="mono"><b style="color:var(--p0)">{{g.srcIp}}</b></td>
-            <td>{{g.asset_name||'—'}} <span class="tag plain">{{g.zone}}</span></td>
+            <td class="ell" :title="g.asset_name||'—'">{{g.asset_name||'—'}} <span class="tag plain">{{g.zone}}</span></td>
             <td>{{fmt(g.event_count)}}</td><td>{{g.target_count}}</td>
             <td><span class="tag p0" v-if="g.cross_zone_n">{{g.cross_zone_n}}</span><span v-else class="sub">—</span></td>
             <td><span class="tag p1" v-if="g.port_anomaly_n">{{g.port_anomaly_n}}</span><span v-else class="sub">—</span></td>
-            <td><span class="tag plain" v-for="s in g.stages" :key="s" style="margin-right:4px">{{s}}</span></td>
+            <td class="wrapcell"><span class="tag plain" v-for="s in g.stages" :key="s" style="margin-right:4px">{{s}}</span></td>
             <td class="sub mono">{{g.first_time}} ~ {{g.last_time}}</td>
           </tr>
           <tr v-if="intrOpen['L'+g.srcIp]"><td colspan="8" style="background:var(--bg2,#F7F9FC);padding:12px">
-            <p style="margin:0 0 6px"><b>目标：</b><span class="mono">{{g.targets.join('、')}}</span>
+            <p class="wrapcell" style="margin:0 0 6px"><b>目标：</b><span class="mono">{{g.targets.join('、')}}</span>
               <template v-if="g.unreg_targets"> · <span style="color:var(--p1)">其中 {{g.unreg_targets}} 个未登记</span></template></p>
             <div style="overflow:auto;max-height:200px"><table>
               <thead><tr><th>时间</th><th>规则</th><th>方向</th><th>阶段</th><th>事件#</th></tr></thead>
@@ -870,9 +875,9 @@ button.prefill:hover{color:#B26A00}
     </div>
     <div class="card" v-if="intrSub==='unreg'">
       <h3>未登记内网 IP 回流清单 <span class="sub">告警里出现但资产台账没有的内网 IP → 补录资产的规定动作来源</span></h3>
-      <table v-if="intr.unreg.length"><thead><tr><th>IP</th><th>告警数</th><th>首次出现</th><th>涉及目的端口</th></tr></thead>
+      <table v-if="intr.unreg.length" style="table-layout:fixed"><thead><tr><th style="width:140px">IP</th><th style="width:70px">告警数</th><th style="width:150px">首次出现</th><th>涉及目的端口</th></tr></thead>
         <tbody><tr v-for="u in intr.unreg" :key="u.ip"><td class="mono">{{u.ip}}</td><td>{{fmt(u.count)}}</td>
-          <td class="mono">{{u.first_time}}</td><td class="mono">{{u.ports.join(', ')}}</td></tr></tbody></table>
+          <td class="mono">{{u.first_time}}</td><td class="mono wrapcell">{{u.ports.join(', ')}}</td></tr></tbody></table>
       <div v-else class="empty"><p>无未登记内网 IP（或资产台账已全覆盖）</p></div>
     </div>
   </template>
@@ -887,12 +892,12 @@ button.prefill:hover{color:#B26A00}
   </div>
   <div class="card" v-if="opsSub==='tpl'">
     <h3>模板管理（多平台导入模板库 · {{templates.length}} 条） <button class="primary" style="float:right" @click="tplNew()">+ 新建模板</button></h3>
-    <table v-if="templates.length"><thead><tr><th>ID</th><th>名称</th><th>平台</th><th>粒度</th><th>字段映射</th><th>值映射</th><th>更新时间</th><th>操作</th></tr></thead>
+    <table v-if="templates.length" style="table-layout:fixed"><thead><tr><th style="width:44px">ID</th><th style="width:150px">名称</th><th style="width:90px">平台</th><th style="width:70px">粒度</th><th style="width:340px">字段映射</th><th style="width:240px">值映射</th><th style="width:150px">更新时间</th><th>操作</th></tr></thead>
       <tbody><tr v-for="t in templates" :key="t.id">
-        <td>{{t.id}}</td><td><b>{{t.name}}</b></td><td>{{t.platform||'—'}}</td>
+        <td>{{t.id}}</td><td class="ell" :title="t.name"><b>{{t.name}}</b></td><td>{{t.platform||'—'}}</td>
         <td><span class="tag" :class="t.grain==='event'?'p1':'plain'">{{t.grain}}</span></td>
-        <td class="sub mono" style="white-space:normal;max-width:340px">{{tplCols(t)}}</td>
-        <td class="sub mono">{{tplVm(t)}}</td>
+        <td class="sub mono wrapcell">{{tplCols(t)}}</td>
+        <td class="sub mono wrapcell">{{tplVm(t)}}</td>
         <td class="mono">{{t.updated_at}}</td>
         <td><button @click="tplEdit(t)">编辑</button> <button class="danger" @click="tplDelete(t)">删除</button></td>
       </tr></tbody></table>
@@ -905,12 +910,12 @@ button.prefill:hover{color:#B26A00}
       <span style="flex:1"></span>
       <button class="primary" @click="profNew">＋ 新增模型档案</button>
     </div>
-    <table v-if="llmProfiles.length"><thead><tr><th>生效</th><th>档案</th><th>模型</th><th>Base URL</th><th>思考参数</th><th>Key</th><th style="width:230px">操作</th></tr></thead>
+    <table v-if="llmProfiles.length" style="table-layout:fixed"><thead><tr><th style="width:90px">生效</th><th style="width:150px">档案</th><th style="width:170px">模型</th><th>Base URL</th><th style="width:150px">思考参数</th><th style="width:56px">Key</th><th style="width:230px">操作</th></tr></thead>
       <tbody><tr v-for="p in llmProfiles" :key="p.id">
         <td><span class="tag" :class="p.active?'p2':'plain'">{{p.active?'✔ 生效中':'—'}}</span></td>
-        <td><b>{{p.name}}</b></td>
-        <td class="mono">{{p.model}}</td>
-        <td class="sub mono">{{p.base_url}}</td>
+        <td class="ell" :title="p.name"><b>{{p.name}}</b></td>
+        <td class="mono ell" :title="p.model">{{p.model}}</td>
+        <td class="sub mono ell" :title="p.base_url">{{p.base_url}}</td>
         <td><span class="tag plain">{{thinkingText(p)}}</span><span class="tag plain" v-if="p.thinking==='enabled'&&p.reasoning_effort">强度 {{p.reasoning_effort}}</span></td>
         <td><span class="sub">{{p.has_key?'已存':'无'}}</span></td>
         <td>
@@ -985,10 +990,10 @@ button.prefill:hover{color:#B26A00}
   </div>
   <div class="card" v-if="opsSub==='iocs'">
     <h3>IOC 指标表（当前批次 #{{batchId||'—'}}） <a :href="'/api/iocs/export?batch_id='+batchId" download="iocs.csv" v-if="batchId" style="float:right">⬇ 导出 CSV</a></h3>
-    <table v-if="iocs.length"><thead><tr><th>类型</th><th>值</th><th>出现次数</th><th>关联事件数</th></tr></thead>
+    <table v-if="iocs.length" style="table-layout:fixed"><thead><tr><th style="width:80px">类型</th><th>值</th><th style="width:90px">出现次数</th><th style="width:100px">关联事件数</th></tr></thead>
       <tbody><tr v-for="(ioc,i) in iocs" :key="i">
         <td><span class="tag plain">{{ioc.type}}</span></td>
-        <td class="mono">{{ioc.value}}</td>
+        <td class="mono ell" :title="ioc.value">{{ioc.value}}</td>
         <td class="mono"><b>{{ioc.count}}</b></td>
         <td class="mono">{{(ioc.events||[]).length}}</td>
       </tr></tbody></table>
@@ -1001,14 +1006,14 @@ button.prefill:hover{color:#B26A00}
   </div>
   <div class="card" v-if="opsSub==='golden'">
     <h3>Golden Set（人工研判样本库 · {{golden.length}} 条）</h3>
-    <table v-if="golden.length"><thead><tr><th>ID</th><th>入库时间</th><th>来源</th><th>载荷</th></tr></thead>
-      <tbody><tr v-for="g in golden" :key="g.id"><td>{{g.id}}</td><td class="mono">{{g.added}}</td><td><span class="tag plain">{{g.source}}</span></td><td class="mono" style="white-space:normal;max-width:600px">{{g.payload}}</td></tr></tbody></table>
+    <table v-if="golden.length" style="table-layout:fixed"><thead><tr><th style="width:56px">ID</th><th style="width:150px">入库时间</th><th style="width:100px">来源</th><th>载荷</th></tr></thead>
+      <tbody><tr v-for="g in golden" :key="g.id"><td>{{g.id}}</td><td class="mono">{{g.added}}</td><td><span class="tag plain">{{g.source}}</span></td><td class="mono wrapcell">{{g.payload}}</td></tr></tbody></table>
     <div v-else class="empty"><p>样本库为空</p><button class="primary" @click="go('triage')">下一步：去研判模式判定事件，自动入库</button></div>
   </div>
   <div class="card" v-if="opsSub==='audit'">
     <h3>操作审计（全部处置留痕）</h3>
-    <table v-if="audit.length"><thead><tr><th>#</th><th>时间</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
-      <tbody><tr v-for="a in audit" :key="a.id"><td>{{a.id}}</td><td class="mono">{{a.ts}}</td><td><span class="tag plain">{{a.action}}</span></td><td>{{a.target}}</td><td class="sub" style="white-space:normal">{{a.detail}}</td></tr></tbody></table>
+    <table v-if="audit.length" style="table-layout:fixed"><thead><tr><th style="width:56px">#</th><th style="width:150px">时间</th><th style="width:120px">动作</th><th style="width:160px">对象</th><th>详情</th></tr></thead>
+      <tbody><tr v-for="a in audit" :key="a.id"><td>{{a.id}}</td><td class="mono">{{a.ts}}</td><td><span class="tag plain">{{a.action}}</span></td><td class="ell" :title="a.target">{{a.target}}</td><td class="sub wrapcell">{{a.detail}}</td></tr></tbody></table>
     <div v-else class="empty"><p>暂无审计记录</p><button class="primary" @click="go('triage')">下一步：去研判模式产生处置记录</button></div>
   </div>
 </section>
@@ -1721,6 +1726,9 @@ setup(){
     {k:'destIp',name:'目的IP',on:true},{k:'destPort',name:'目的端口',on:true},{k:'ruleId',name:'规则ID',on:false},
     {k:'ruleName',name:'规则名',on:true},{k:'severity',name:'severity',on:true},{k:'appProtocol',name:'协议',on:false}]);
   const alColsOn=computed(()=>alCols.filter(c=>c.on));
+  /* 溢出治理：fixed 布局下按列名给宽（规则名占余宽，全部单元格 ell+title） */
+  const AL_COL_W={time:'150px',srcIp:'130px',srcPort:'70px',destIp:'130px',destPort:'70px',ruleId:'110px',severity:'90px',appProtocol:'80px'};
+  function alColStyle(k){const w=AL_COL_W[k];return w?{width:w}:{};}
   const alFilter=reactive({time_from:'',time_to:'',ruleId:'',srcIp:'',destIp:'',port:'',severity:'',q:''});
   const alRows=ref([]); const alTotal=ref(0); const alPage=ref(1);
   const alPages=computed(()=>Math.max(1,Math.ceil(alTotal.value/50)));
@@ -2213,7 +2221,7 @@ setup(){
     chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
     triLlmTag,triPrefill,triLlmStage,triLlmExercise,
     triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,
-    alCols,alColsOn,alFilter,alRows,alTotal,alPage,alPages,alSort,alSortMark,alGo,alSel,alPayloadHtml,resetAlFilter,saveCols,openAlert,
+    alCols,alColsOn,alFilter,alRows,alTotal,alPage,alPages,alSort,alSortMark,alGo,alSel,alPayloadHtml,resetAlFilter,saveCols,openAlert,alColStyle,
     promptTemplate,golden,audit,regressBusy,regressOut,doRegress,
     llmCfg,llmTest,llmBusy,loadLlmCfg,loadLlmProfiles,llmProfiles,llmProf,profModal,profBusy,profSaveMsg,profNew,profEdit,profSave,profActivate,profDeleteAsk,profTest,llmToggleEnabled,thinkingText,
     promptEd,promptBusy,regressRes,loadPrompt,savePrompt,runPromptRegress,
@@ -2284,7 +2292,7 @@ app.component('ev-detail-body',{
       </div>
       <div class="sub" style="margin-top:4px">工单：{{d.workflow||'待研判'}} · 聚合命中 {{d.hitCount}} 次 · severity={{d.severity}}</div>
     </div>
-    <div v-if="d.llm_reason" style="margin-top:6px;white-space:pre-wrap">{{d.llm_reason}}</div>
+    <div v-if="d.llm_reason" style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">{{d.llm_reason}}</div>
     <div v-if="refs.length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
       <span class="sub">引用证据：</span>
       <span class="tag plain mono" v-for="r in refs" :key="r">{{r}}</span>
@@ -2302,9 +2310,9 @@ app.component('ev-detail-body',{
     </details>
     <div v-if="rel.length" style="margin-top:8px">
       <b>同源关联事件（{{rel.length}} 条 · 点击在右侧抽屉查看）：</b>
-      <table style="margin-top:6px"><thead><tr><th>时间</th><th>优先级</th><th>分数</th><th>规则</th></tr></thead>
+      <table style="margin-top:6px;table-layout:fixed"><thead><tr><th style="width:140px">时间</th><th style="width:70px">优先级</th><th style="width:50px">分数</th><th>规则</th></tr></thead>
       <tbody><tr v-for="r in rel" :key="r.id" class="rowclick" @click="$emit('open-related',r.id)">
-        <td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td>{{r.ruleName}}</td></tr></tbody></table>
+        <td class="mono">{{r.time}}</td><td><span class="tag" :class="(r.priority||'P2').toLowerCase()">{{r.priority}}</span></td><td class="mono">{{r.score}}</td><td class="ell" :title="r.ruleName">{{r.ruleName}}</td></tr></tbody></table>
     </div>
     <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
       <button class="mini primary" @click="$emit('judge','confirmed')">✓ 确认威胁</button>
