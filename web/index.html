@@ -29,6 +29,12 @@
   --stage-unknown:#64748B;
   --bg2:#F7F9FC;
   --exercise:#7C3AED;
+  /* ---- 中性信息色：IOC 标签等非严重度强调（与 --fp 同源蓝，避免误用 P0/P1/P2 严重度色） ---- */
+  --info:#185FA5;
+  /* ---- 分数构成条三段色阶：基础×资产×链是乘法因子，不是严重度，禁止复用 P0/P1/P2 色 ---- */
+  --seq-base:#1F4FA0;
+  --seq-asset:#3A62A8;
+  --seq-chain:#4E74AD;
   /* ---- 表面与边框 ---- */
   --bg:#F5F6F8;
   --card:#FFFFFF;
@@ -57,9 +63,10 @@
   --merge-bg:#EEEDFE;
   --merge-line:#CECBF6;
   --merge-ink:#3C3489;
-  /* ---- 代码块 ---- */
-  --code-bg:#1E2430;
-  --code-ink:#D6E2F0;
+  /* ---- 代码块（浅色底：深色块在浅色页面对比过猛，改浅底 + 细边框） ---- */
+  --code-bg:#F4F6F9;
+  --code-ink:#2A3547;
+  --code-line:#D9DEE6;
   /* ---- mark 高亮 ---- */
   --mark-bg:#FFE58F;
   --mark-ink:#7A4D00;
@@ -150,6 +157,7 @@ tbody tr.rowclick:hover{background:var(--surface-sel)}
 .tag.p0{background:var(--p0)} .tag.p1{background:var(--p1)} .tag.p2{background:var(--p2)}
 .tag.done{background:var(--done)} .tag.fp{background:var(--fp)} .tag.undone{background:var(--undone)}
 .tag.plain{background:var(--tag-plain-bg);color:var(--sub)}
+.tag.info{background:var(--info)}
 .mono{font-family:Consolas,monospace;font-size:var(--fs-12)}
 .sub{color:var(--sub);font-size:var(--fs-12)}
 .empty{text-align:center;padding:40px 10px;color:var(--sub)}
@@ -173,7 +181,12 @@ tbody tr.rowclick:hover{background:var(--surface-sel)}
 .detail-grid{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;font-size:var(--fs-13);margin-top:8px}
 .detail-grid dt{color:var(--sub)}
 .detail-grid dd{word-break:break-all}
-pre.raw{background:var(--code-bg);color:var(--code-ink);padding:12px;border-radius:var(--r-8);font:var(--fs-12) Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto}
+pre.raw{background:var(--code-bg);color:var(--code-ink);border:1px solid var(--code-line);padding:12px;border-radius:var(--r-8);font:var(--fs-12) Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto}
+/* ---- 链接按钮：给 a 元素真按钮 affordance（如导出报告） ---- */
+a.btn{display:inline-block;padding:5px 14px;border:1px solid var(--line);border-radius:var(--r-6);background:var(--card);color:var(--ink);text-decoration:none;cursor:pointer;font-size:var(--fs-14);line-height:1.5}
+a.btn:hover{border-color:var(--brand);color:var(--brand)}
+/* ---- 详情卡高度治理：总高度封顶 + 内部滚动，避免长载荷撑穿整页 ---- */
+#ev-detail-card{max-height:82vh;overflow-y:auto}
 /* ---- 溢出治理：fixed 表格截断悬浮 / 正文长串换行（只治溢出，不改视觉） ---- */
 .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ellblk{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -321,8 +334,8 @@ button.prefill:hover{color:var(--prefill-ink)}
     <div class="card"><h3>降噪概览 <span class="sub" v-if="st.summary.n_raw">聚合率 {{pct(st.summary.n_events, st.summary.n_raw)}}%（原始 {{fmt(st.summary.n_raw)}} → 事件 {{fmt(st.summary.n_events)}}）</span></h3>
       <div class="filterbar" style="margin:8px 0 0">
         <label>报告导出：</label>
-        <a href="javascript:void(0)" @click="downloadReport('md')" class="tag llmtag" style="text-decoration:none;cursor:pointer">⬇ 导出报告 MD</a>
-        <a :href="'/api/report/'+batchId+'/docx'" class="tag llmtag" style="text-decoration:none;cursor:pointer">⬇ 导出报告 DOCX</a>
+        <button @click="downloadReport('md')" title="由后端 DB 复算生成 Markdown 研判报告并下载">⬇ 导出报告 MD</button>
+        <a :href="'/api/report/'+batchId+'/docx'" class="btn" title="下载 DOCX 研判报告">⬇ 导出报告 DOCX</a>
         <span class="sub">数字由后端 DB 复算（概况/漏斗/Top20/IOC 附表）</span>
       </div>
     </div>
@@ -522,10 +535,10 @@ button.prefill:hover{color:var(--prefill-ink)}
     <div class="ai-sumbar" v-if="!mergeMode">
       <b>🤖 AI 研判</b>
       <span>AI 已研判 <b>{{fmt(aiEffect.ai_judged)}}</b></span><span class="sub">·</span>
-      <span style="color:var(--fp)">自动移除误报 <b>{{fmt(aiEffect.auto_fp)}}</b></span><span class="sub">·</span>
-      <span style="color:var(--p0)">确证待复核 <b>{{fmt(aiEffect.ai_threat_pending)}}</b></span><span class="sub">·</span>
-      <span style="color:var(--p1)">待人工 <b>{{fmt(aiEffect.human_pending)}}</b></span><span class="sub">·</span>
-      <span style="color:var(--p2)">队列降噪 <b>{{aiEffect.queue_removed_pct}}%</b></span>
+      <span>自动移除误报 <b>{{fmt(aiEffect.auto_fp)}}</b></span><span class="sub">·</span>
+      <span>确证待复核 <b style="color:var(--p0)">{{fmt(aiEffect.ai_threat_pending)}}</b></span><span class="sub">·</span>
+      <span>待人工 <b>{{fmt(aiEffect.human_pending)}}</b></span><span class="sub">·</span>
+      <span>队列降噪 <b>{{aiEffect.queue_removed_pct}}%</b></span>
     </div>
     <div class="bulkbar" v-if="evCheckedCount">
       <b>已选 {{evCheckedCount}} 条</b>
@@ -542,14 +555,14 @@ button.prefill:hover{color:var(--prefill-ink)}
     <table v-if="events.length" style="table-layout:fixed"><thead><tr>
       <th style="width:34px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
       <th style="width:34px">详情</th>
-      <th style="width:130px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th style="width:110px">规则</th><th>源 → 目的</th><th style="width:50px">命中</th><th style="width:192px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
+      <th style="width:150px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th style="width:110px">规则</th><th>源 → 目的</th><th style="width:50px">命中</th><th style="width:192px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
       <tbody><template v-for="e in events" :key="e.id">
         <tr class="rowclick" @click="openEvent(e)">
           <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
           <td class="expcell" @click.stop="toggleEvExpand(e)" :title="evExpanded[e.id]?'点击折叠':'点击展开载荷与原始数据'">
             <span class="exparr" :class="{open:evExpanded[e.id]}">▸</span>
           </td>
-          <td class="mono ell fs-xs" :title="e.time">{{e.time}}</td>
+          <td class="mono ell" :title="e.time">{{e.time}}</td>
           <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk fs-xs" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
           <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
           <td class="mono"><b>{{e.score}}</b></td>
@@ -604,10 +617,26 @@ button.prefill:hover{color:var(--prefill-ink)}
       <span class="sub">页</span>
     </div>
     <div v-if="events.length && evTotal && evTotal<=evPageSize" class="sub mt10">共 {{fmt(evTotal)}} 条</div>
-    <div v-if="!events.length" class="empty"><div class="big">🗂️</div><p>没有符合条件的事件</p>
-      <button class="primary" @click="go('import')">下一步：去导入告警数据</button></div>
+    <div v-if="!events.length" class="empty">
+      <div class="big">🗂️</div>
+      <template v-if="evHasFilter">
+        <p>筛选无结果：当前筛选条件下没有匹配的事件</p>
+        <p class="sub">批次数据本身存在，调整或清除筛选后重试</p>
+        <button class="primary" @click="clearEvFilter">清除全部筛选</button>
+      </template>
+      <template v-else-if="!batchId&&!mergeMode">
+        <p>尚未选择批次</p>
+        <button class="primary" @click="go('import')">下一步：去导入中心</button>
+      </template>
+      <template v-else>
+        <p>该批次还没有事件数据</p>
+        <p class="sub">当前批次 #{{batchId}} 无聚合事件记录</p>
+        <button class="primary" @click="go('import')">下一步：去导入告警数据</button>
+      </template>
+    </div>
   </div>
-  <div class="card" id="ev-detail-card" v-if="evSel">
+  <!-- 筛选空态时收起详情卡：避免残留详情与空态文案割裂（数据仍在，清筛选后恢复） -->
+  <div class="card" id="ev-detail-card" v-if="evSel&&events.length">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
       <h3 style="margin:0">事件详情 #{{evSel.id}} <span class="tag" :class="prioClass(evSel)">{{evSel.priority}} {{PRIOS[evSel.priority]}}</span> <span class="mono" style="font-size:22px;color:var(--brand)">{{evSel.score}} 分</span>
         <template v-if="llmTag(evSel)"><span class="tag llmtag" :class="llmTag(evSel).cls" title="LLM 建议判定（详见下方 AI 研判结果）">{{llmTag(evSel).text}}<template v-if="evSel.llm_confidence!=null"> {{evSel.llm_confidence}}%</template></span></template></h3>
@@ -706,7 +735,7 @@ button.prefill:hover{color:var(--prefill-ink)}
             <span v-if="triLlmStage" class="stage-tag" :style="{background:STAGE_COLORS[triLlmStage]||'var(--stage-unknown)'}">杀伤链·{{triLlmStage}}</span>
             <span v-if="triLlmExercise" class="tag badge-exercise">疑似演练</span>
             <span class="score" :style="{color:prioColor(triCard)}">{{triCard.score}}</span>
-            <span class="sub">/ 100 分</span>
+            <span class="sub" title="得分 = 基础分(≤100) × 资产系数 × 链系数，乘法放大后可超过评分基线 100">得分 · 评分基线 100</span>
           </div>
           <div class="sub mono">#{{triCard.id}} · 卡片 {{triPos+1}}/{{triQueue.length}}</div>
         </div>
@@ -1266,6 +1295,8 @@ setup(){
   function verdictText(e){return e.verdict==='false_positive'?'误报':e.verdict==='confirmed'?'已确认':'未处置';}
   function verdictClass(e){return e.verdict==='false_positive'?'fp':e.verdict?'done':'undone';}
   function prioColor(e){return {'P0':'var(--p0)','P1':'var(--p1)','P2':'var(--p2)'}[e.priority];}
+  /* severity 展示映射：后端存储口径 1=最高(critical) 2=中(medium) 3=低(low)（见 BUILTIN_SEV_MAP），字符串值小写原样 */
+  function sevOf(s){const v=String(s==null?'':s).toLowerCase();return {'1':'critical','2':'medium','3':'low'}[v]||v||'—';}
 
   /* ---------- 批次 ---------- */
   const batches=ref([]);
@@ -1504,6 +1535,9 @@ setup(){
   /* ---------- 事件看板 ---------- */
   const evFilter=reactive({priority:'',verdict:'',src:'',ai_suggestion:'',q:''});
   const events=ref([]); const evSel=ref(null);
+  /* 空态区分：有筛选条件时"筛选无结果"（给清除入口），否则"批次无数据"（引导导入） */
+  const evHasFilter=computed(()=>!!(evFilter.priority||evFilter.verdict||evFilter.src||evFilter.ai_suggestion||evFilter.q));
+  function clearEvFilter(){Object.assign(evFilter,{priority:'',verdict:'',src:'',ai_suggestion:'',q:''});evGo(1);}
   /* v1.4：llmtag 三态色标（threat 红/FP 蓝/uncertain 黄/人工灰优先） */
   function llmTag(e){
     const src=String(e.verdict_source||'');
@@ -2183,6 +2217,10 @@ setup(){
      默认仅展开"含事件数 Top1 链"的组；展开全部开关 + IP 子串搜索过滤组与链 */
   const chainQ=ref(''); const chainAll=ref(false); const chainOpen=reactive({});
   const chainHideThird=ref(false);
+  /* 目标 IP 长列表截断：默认显示前 8 个，点击展开/收起（治逗号墙） */
+  const chainTgtOpen=reactive({});
+  const CHAIN_TGT_PREVIEW=8;
+  function tgtShown(c){const t=c.targets||[];return (chainTgtOpen[c.srcIp]||t.length<=CHAIN_TGT_PREVIEW)?t:t.slice(0,CHAIN_TGT_PREVIEW);}
   const chainsFiltered=computed(()=>chainHideThird.value?chains.value.filter(c=>!c.pure_third):chains.value);
   const chainsThirdCount=computed(()=>chains.value.filter(c=>c.pure_third).length);
   function chainGroupKey(ip){
@@ -2317,8 +2355,9 @@ setup(){
     });
     window.addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
   });
-  return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,
+  return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,sevOf,
     st,statFlip,drillPriority,chPie,chRule,chHour,chSrc,chTrend,
+    evHasFilter,clearEvFilter,
     stdFields,impFiles,impName,impBusy,preview,mapEdit,job,onFiles,doPreview,doImport,fileListText,
     assets,assetJson,importAssets,assetTplDownload,assetStdOnFile,assetStdApply,assetStdToken,assetStdValidN,assetStdInvalid,assetOne,assetAddOne,
     evFilter,events,evSel,loadEvents,openEvent,openEventById,prioClass,verdictText,verdictClass,prioColor,
@@ -2344,6 +2383,7 @@ setup(){
     evPage,evPages,evTotal,evPageSize,evPageJump,evGo,
     drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,chainsFiltered,chainsThirdCount,chainHideThird,
+    chainTgtOpen,tgtShown,
     toasts};
 }
 });
