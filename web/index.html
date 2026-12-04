@@ -598,7 +598,7 @@ button.prefill:hover{color:var(--prefill-ink)}
                   <button class="mini" @click.stop="openEvent(e)">打开完整详情卡片 ↓</button>
                 </div>
                 <div class="expline">
-                  <span class="sub">证据载荷（{{evExpanded[e.id].ruleId}} · severity={{evExpanded[e.id].severity}}）</span>
+                  <span class="sub">证据载荷（{{evExpanded[e.id].ruleId}} · severity={{sevOf(evExpanded[e.id].severity)}}）</span>
                 </div>
                 <pre class="raw">{{evExpanded[e.id].raw_parsed_text}}</pre>
                 <div class="expline sub">原始数据行</div>
@@ -651,7 +651,8 @@ button.prefill:hover{color:var(--prefill-ink)}
       <span class="tag ml10" :class="wfClass(wfSel&&wfSel.current||evSel.workflow)">{{wfSel&&wfSel.current||evSel.workflow||'待研判'}}</span>
       <div class="wf-actions" v-if="wfNext.length">
         <span class="sub">合法下一步：</span>
-        <button class="primary" v-for="n in wfNext" :key="n" @click="doWorkflow(evSel.id,n)"><span class="arrow">→</span> {{n}}</button>
+        <!-- 次级样式：流转动作弱于「确认威胁」主判定按钮 -->
+        <button v-for="n in wfNext" :key="n" @click="doWorkflow(evSel.id,n)"><span class="arrow">→</span> {{n}}</button>
         <span class="sub mono">#{{evSel.id}} · 流转留痕 workflow_log / audit_log</span>
       </div>
       <p class="sub mt8" v-else>✔ 工单已闭环，无后续合法流转（禁止回退）</p>
@@ -684,7 +685,7 @@ button.prefill:hover{color:var(--prefill-ink)}
     <dl class="detail-grid">
       <dt>时间</dt><dd class="mono">{{evSel.time}}</dd>
       <dt>源 → 目的</dt><dd class="mono">{{evSel.srcIp}}:{{evSel.srcPort}} → {{evSel.destIp}}:{{evSel.destPort}}</dd>
-      <dt>规则</dt><dd>{{evSel.ruleId}} · {{evSel.ruleName}} · severity={{evSel.severity}}</dd>
+      <dt>规则</dt><dd>{{evSel.ruleId}} · {{evSel.ruleName}} · severity={{sevOf(evSel.severity)}}</dd>
       <dt>分数构成</dt><dd>
         <div class="explain" v-if="evSel.score_explain">
           <div class="bar">
@@ -740,7 +741,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           <div class="sub mono">#{{triCard.id}} · 卡片 {{triPos+1}}/{{triQueue.length}}</div>
         </div>
         <div class="rulename">{{triCard.ruleName}}</div>
-        <div class="mono sub" style="margin-bottom:10px">{{triCard.time}} · {{triCard.srcIp}}:{{triCard.srcPort}} → {{triCard.destIp}}:{{triCard.destPort}} · severity {{triCard.severity}} · 命中 {{triCard.hitCount}}</div>
+        <div class="mono sub" style="margin-bottom:10px">{{triCard.time}} · {{triCard.srcIp}}:{{triCard.srcPort}} → {{triCard.destIp}}:{{triCard.destPort}} · severity {{sevOf(triCard.severity)}} · 命中 {{triCard.hitCount}}</div>
         <div class="explain" v-if="triCard.score_explain">
           <div class="bar">
             <span :style="{background:'var(--p0)',flex:triCard.score_explain.base}">基础 {{triCard.score_explain.base}}</span>
@@ -790,7 +791,8 @@ button.prefill:hover{color:var(--prefill-ink)}
           <span class="tag ml10" :class="wfClass(wfSel&&wfSel.current||triCard.workflow)">{{wfSel&&wfSel.current||triCard.workflow||'待研判'}}</span>
           <div class="wf-actions" v-if="triWfNext.length">
             <span class="sub">合法下一步：</span>
-            <button class="primary" v-for="n in triWfNext" :key="n" @click="doWorkflow(triCard.id,n)"><span class="arrow">→</span> {{n}}</button>
+            <!-- 次级样式：流转动作弱于主判定按钮 -->
+            <button v-for="n in triWfNext" :key="n" @click="doWorkflow(triCard.id,n)"><span class="arrow">→</span> {{n}}</button>
           </div>
           <p class="sub mt6" v-else>✔ 工单已闭环，无后续合法流转（禁止回退）</p>
         </div>
@@ -842,7 +844,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <th v-for="c in alColsOn" :key="c.k" class="sortable" :style="alColStyle(c.k)" @click="alSort(c.k)">{{c.name}} {{alSortMark(c.k)}}</th>
     </tr></thead>
     <tbody><tr v-for="r in alRows" :key="r.id" class="rowclick" @click="openAlert(r)">
-      <td v-for="c in alColsOn" :key="c.k" :class="[(c.k==='time'||c.k.endsWith('Ip'))?'mono':'','ell']" :title="String(r[c.k]==null?'':r[c.k])">{{r[c.k]}}</td>
+      <td v-for="c in alColsOn" :key="c.k" :class="[(c.k==='time'||c.k.endsWith('Ip'))?'mono':'','ell']" :title="c.k==='severity'?sevOf(r[c.k]):String(r[c.k]==null?'':r[c.k])">{{c.k==='severity'?sevOf(r[c.k]):r[c.k]}}</td>
     </tr></tbody></table>
     <div v-else class="empty"><div class="big">📋</div><p>没有符合条件的告警</p>
       <button class="primary" @click="resetAlFilter">清除筛选</button>
@@ -907,7 +909,7 @@ button.prefill:hover{color:var(--prefill-ink)}
                 <span class="stage-tag" v-for="s in c.stage_sequence" :key="s" :style="{background:STAGE_COLORS[s]||'var(--stage-unknown)'}">{{s}}</span>
               </div>
               <div class="sub mono" style="margin-top:4px">{{c.first_time}} ~ {{c.last_time}}（跨度 {{c.span_hours}}h）</div>
-              <div class="sub mono wrapcell" style="margin-top:2px">被攻击目标（{{(c.targets||[]).length}} 个目的 IP）：{{(c.targets||[]).join('，')}}</div>
+              <div class="sub mono wrapcell" style="margin-top:2px">被攻击目标（{{(c.targets||[]).length}} 个目的 IP）：<template v-for="(ip,i) in tgtShown(c)" :key="i">{{i?'，':''}}{{ip}}</template><template v-if="(c.targets||[]).length>8&&!chainTgtOpen[c.srcIp]"> …<a href="javascript:void(0)" class="clickable" style="color:var(--brand);white-space:nowrap" @click.stop="chainTgtOpen[c.srcIp]=true" :title="'展开全部 '+(c.targets||[]).length+' 个目标 IP'">展开全部 {{(c.targets||[]).length}} 个</a></template><template v-else-if="(c.targets||[]).length>8"> <a href="javascript:void(0)" class="clickable" style="color:var(--brand);white-space:nowrap" @click.stop="chainTgtOpen[c.srcIp]=false">收起</a></template></div>
             </div>
           </div>
         </div>
@@ -1244,6 +1246,8 @@ button.prefill:hover{color:var(--prefill-ink)}
 <script>
 const {createApp,ref,reactive,computed,nextTick,onMounted} = Vue;
 const PRIOS={P0:'高危',P1:'中危',P2:'低危'};
+/* severity 展示映射：后端存储口径 1=最高(critical) 2=中(medium) 3=低(low)（见后端 BUILTIN_SEV_MAP），字符串值小写原样 */
+function sevOf(s){const v=String(s==null?'':s).toLowerCase();return {'1':'critical','2':'medium','3':'low'}[v]||v||'—';}
 const app=createApp({
 setup(){
   /* ---------- 基础 ---------- */
@@ -1295,8 +1299,6 @@ setup(){
   function verdictText(e){return e.verdict==='false_positive'?'误报':e.verdict==='confirmed'?'已确认':'未处置';}
   function verdictClass(e){return e.verdict==='false_positive'?'fp':e.verdict?'done':'undone';}
   function prioColor(e){return {'P0':'var(--p0)','P1':'var(--p1)','P2':'var(--p2)'}[e.priority];}
-  /* severity 展示映射：后端存储口径 1=最高(critical) 2=中(medium) 3=低(low)（见 BUILTIN_SEV_MAP），字符串值小写原样 */
-  function sevOf(s){const v=String(s==null?'':s).toLowerCase();return {'1':'critical','2':'medium','3':'low'}[v]||v||'—';}
 
   /* ---------- 批次 ---------- */
   const batches=ref([]);
@@ -2401,7 +2403,8 @@ app.component('ev-detail-body',{
     rel(){return this.d.related||[];}
   },
   methods:{
-    vt(v){return v==='false_positive'?'误报':v==='confirmed'?'已确认':'未处置';}
+    vt(v){return v==='false_positive'?'误报':v==='confirmed'?'已确认':'未处置';},
+    sevText(s){return sevOf(s);}
   },
   template:`
   <div>
@@ -2435,9 +2438,10 @@ app.component('ev-detail-body',{
       <div style="margin-top:4px" class="sub" v-if="d.ctx.src_internal&&!d.ctx.src_registered">⚠ 攻击源为内网 IP 但未登记资产台账——横向移动候选信号</div>
       <div v-if="d.ctx.iocs.length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <span class="sub">IOC：</span>
-        <span class="tag mono" :class="i.source==='AI'?'p2':'plain'" v-for="(i,ix) in d.ctx.iocs" :key="ix" :title="'来源 '+i.source">{{i.type}}:{{i.value}}</span>
+        <!-- IOC 是中性信息（非严重度）：AI 来源用 --info 蓝替代原 p2 绿，其余 plain -->
+        <span class="tag mono" :class="i.source==='AI'?'info':'plain'" v-for="(i,ix) in d.ctx.iocs" :key="ix" :title="'来源 '+i.source">{{i.type}}:{{i.value}}</span>
       </div>
-      <div class="sub" style="margin-top:4px">工单：{{d.workflow||'待研判'}} · 聚合命中 {{d.hitCount}} 次 · severity={{d.severity}}</div>
+      <div class="sub" style="margin-top:4px">工单：{{d.workflow||'待研判'}} · 聚合命中 {{d.hitCount}} 次 · severity={{sevText(d.severity)}}</div>
     </div>
     <div v-if="d.llm_reason" style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">{{d.llm_reason}}</div>
     <div v-if="refs.length" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
