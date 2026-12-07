@@ -233,8 +233,8 @@ a.btn:hover{border-color:var(--brand);color:var(--brand)}
 .addrcell{white-space:nowrap;overflow:hidden}
 .tag,.sub,.mono,.rulename,.explain .formula{overflow-wrap:anywhere}
 /* 规则列两行折行：完整显示规则名（超出 2 行省略，悬浮 title 全名），替代单行截断 */
-.rulecell{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-word;line-height:1.4}
-td.rulecell{vertical-align:middle;min-height:calc(2*1.4em)}
+/* 注意：折行 box 必须在内层 div 上，td 保持 display:table-cell + vertical-align:middle 才能随行高撑开居中 */
+.rulewrap{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-word;font-size:var(--t-11);line-height:1.35}
 /* ---- 事件看板行内折叠展开 ---- */
 /* P5.5 行展开键盘化：裸 td 不可聚焦 → td 内包真按钮（重置默认样式，视觉仍为 ▸ 箭头），Enter/Space 可开合 */
 td.expcell{text-align:center;user-select:none}
@@ -899,7 +899,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk fs-xs" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
           <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
           <td class="mono"><b>{{e.score}}</b></td>
-          <td class="rulecell" :title="e.ruleName">{{e.ruleName}}</td>
+          <td class="rulecell" :title="e.ruleName"><div class="rulewrap">{{e.ruleName}}</div></td>
           <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort"><span class="srcdst"><span class="src">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub fs-xs">:{{e.srcPort}}</span></template></span><span class="dst">→ <b>{{e.destIp}}</b><template v-if="e.destPort"><span class="sub fs-xs">:{{e.destPort}}</span></template></span></span></td>
           <td>{{e.hitCount}}</td>
           <td :title="verdictText(e)+(llmTag(e)?' · '+llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="vstack"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></span></td>
