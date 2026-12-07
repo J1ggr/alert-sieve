@@ -2999,8 +2999,9 @@ def _judge_core(eid: int) -> dict:
     try:
         # v2.1 schema 输出长 JSON（DeepSeek 美化输出实测可达 900+ token），
         # 默认 600 会截断 → 关口「输出不是合法 JSON」；v1.5.2 思考模式 ON 后
-        # 思维链先行，4000 保证最终 JSON 有余量
-        content = llm.chat(messages, max_tokens=4000)
+        # 思维链先行，4000 保证最终 JSON 有余量；v1.5.5 允许 reasoning 降级解析兜底
+        content = llm.chat(messages, max_tokens=4000, allow_reasoning_fallback=True)
+        degrade_note = llm.take_call_note()
     except llm.LLMBroken:
         # v1.5：裸透传——单条接口转 503；批量执行器等待循环靠它识别限流
         raise
@@ -3014,6 +3015,8 @@ def _judge_core(eid: int) -> dict:
         code_pool.add(s[:6])
     code_pool.add("000000")
     ok, cleaned, problems = llm_gate.validate(parsed, evidence_ids, code_pool)
+    if degrade_note:
+        problems = problems + [degrade_note]  # toast/审计标注降级解析
     result = {"verdict": cleaned.get("verdict") if ok else None,
               "confidence": cleaned.get("confidence") if ok else None,
               "reason": cleaned.get("reason") if ok else None,

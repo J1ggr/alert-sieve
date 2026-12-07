@@ -273,9 +273,29 @@ def _semaphore(n):
         return _sem_cache["sem"]
 
 
+# ---------- 调用旁注（降级解析标注，供上层 toast/审计取用） ----------
+
+_call_note_lock = threading.Lock()
+_call_note = ""
+
+
+def _set_call_note(msg: str):
+    global _call_note
+    with _call_note_lock:
+        _call_note = msg
+
+
+def take_call_note() -> str:
+    """取走最近一次调用的旁注（取即清空）；无则返回空串"""
+    global _call_note
+    with _call_note_lock:
+        note, _call_note = _call_note, ""
+        return note
+
+
 # ---------- HTTP（OpenAI 兼容） ----------
 
-def _post_chat(cfg, messages, max_tokens, timeout):
+def _post_chat(cfg, messages, max_tokens, timeout, allow_reasoning_fallback=False):
     url = str(cfg.get("base_url", "")).rstrip("/") + "/chat/completions"
     body_data = {"model": cfg.get("model", ""),
                  "messages": messages, "max_tokens": max_tokens,
@@ -322,20 +342,29 @@ def _post_chat(cfg, messages, max_tokens, timeout):
             pass
         raise LLMError("HTTP %s：%s" % (ex.code, detail or ex.reason)) from None
     data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    # v1.5.5 解析容错：message.content 一律 .get（部分网关思维链放 reasoning_content，
+    # message 里根本没有 content 键 → KeyError）；所有"没正文"的形态（None/空白/键缺失）
+    # 统一归一为"空响应"错误，供探针阶梯与重试判据识别
+    msg = {}
     try:
-        content = data["choices"][0]["message"]["content"] or ""
-    except (KeyError, IndexError, TypeError) as ex:
-        raise LLMError("响应缺少 choices[0].message.content: %s" % ex)
-    if not str(content).strip():
-        # Provider 偶发空响应（并发下 DeepSeek 实测存在）→ 抛错走 chat 的重试循环，
-        # 否则空串会被当合法结果缓存成关口失败
-        raise LLMError("Provider 返回空响应（偶发），自动重试")
-    return content
+        msg = data["choices"][0].get("message") or {}
+    except (KeyError, IndexError, TypeError):
+        msg = {}
+    content = msg.get("content")
+    if content is not None and str(content).strip():
+        return str(content)
+    reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "").strip()
+    if allow_reasoning_fallback and reasoning:
+        # 判定主链路兜底：正文缺失但有思维链 → 取末尾 2000 字降级，不让整批研判崩掉
+        _set_call_note("AI 返回仅含思考无正文，已用思维链降级解析")
+        return reasoning[-2000:]
+    raise LLMError("空响应（疑似思考占满预算或网关仅返回 reasoning）")
 
 
-def chat(messages, max_tokens=4000, temperature=0):
+def chat(messages, max_tokens=4000, temperature=0, allow_reasoning_fallback=False):
     """同步调用：断路器 → 信号量 → 重试（指数退避 2 次）→ content
-    v1.5.2：默认预算 600→4000——思考模式下思维链先行，小预算会被吃空（finish=length 空响应）"""
+    v1.5.2：默认预算 600→4000——思考模式下思维链先行，小预算会被吃空（finish=length 空响应）
+    allow_reasoning_fallback：正文缺失时允许用 reasoning_content 末尾 2000 字降级（判定主链路用）"""
     cfg = get_cfg()
     if not cfg.get("enabled"):
         raise LLMError("LLM 未启用。下一步：运营中心保存 llm_config 并开启 enabled")
@@ -347,7 +376,8 @@ def chat(messages, max_tokens=4000, temperature=0):
     for attempt in range(3):  # 首次 + 重试 2 次
         try:
             with sem:
-                content = _post_chat(cfg, messages, max_tokens, timeout)
+                content = _post_chat(cfg, messages, max_tokens, timeout,
+                                     allow_reasoning_fallback=allow_reasoning_fallback)
             _breaker_on_success()
             return content
         except LLMBroken:
@@ -377,23 +407,31 @@ def test(profile_id=None):
         _check_sensitive(cfg)
         _breaker_before_call()
         # 探针只验连通性：强制关思考（思考 token 会耗尽小预算导致空响应假阴性）
-        # 两级自适应探针：部分 OpenAI 兼容网关（MiniMax 风格，如 ncc）不认 DeepSeek 的
-        # {"thinking":{"type":"disabled"}} 参数且默认开思考，思维链会把 8-token 探针
-        # 预算吃光（content='' + finish_reason=length）→ 第一级空响应时用 512 tokens
-        # 对同一 probe_cfg 重探一次（同样强制 thinking=disabled，超时同样逻辑）；
-        # 两级都空才算失败。_post_chat 对空响应抛 LLMError("Provider 返回空响应…")，
-        # 故以该错误作为触发重探的信号。
+        # 三级自适应探针阶梯 8 → 512 → 2048：部分 OpenAI 兼容网关（MiniMax 风格，如 ncc）
+        # 不认 DeepSeek 的 {"thinking":{"type":"disabled"}} 参数且默认开思考，思维链会把
+        # 探针预算吃光（message 无 content 键，仅 reasoning_content）→ 当前级"空响应"时
+        # 放大预算对同一 probe_cfg 重探（512 仍空说明思考更长，再探 2048）；
+        # 任一级出正文即成功。仅对「空响应」类重试，4xx/401 真错误立即失败。
         probe_cfg = dict(cfg); probe_cfg["thinking"] = "disabled"
         probe_msgs = [{"role": "user", "content": "ping，只回 pong"}]
         probe_timeout = min(float(cfg.get("timeout", 60)), 30)
         note = ""
-        try:
-            content = _post_chat(probe_cfg, probe_msgs, 8, probe_timeout)
-        except LLMError as ex:
-            if "空响应" not in str(ex):
-                raise  # 真 4xx/网络错误，放大预算无意义，直接判失败
-            content = _post_chat(probe_cfg, probe_msgs, 512, probe_timeout)
-            note = "思考型 Provider，探针已自适应放大预算"
+        content = None
+        last_probe_err = None
+        used_budget = 0
+        for budget in (8, 512, 2048):
+            used_budget = budget
+            try:
+                content = _post_chat(probe_cfg, probe_msgs, budget, probe_timeout)
+                break
+            except LLMError as ex:
+                last_probe_err = ex
+                if "空响应" not in str(ex):
+                    raise  # 真 4xx/网络错误，放大预算无意义，直接判失败
+        if content is None:
+            raise last_probe_err  # 三级全空：以最后一次空响应错误判失败
+        if used_budget > 8:
+            note = "思考型 Provider，探针已自适应放大预算至 %d tokens" % used_budget
         _breaker_on_success()
         result = {"ok": True, "latency_ms": int((time.time() - t0) * 1000),
                   "model": cfg.get("model", ""), "reply": str(content)[:40]}
