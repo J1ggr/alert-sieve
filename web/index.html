@@ -1488,8 +1488,8 @@ button.prefill:hover{color:var(--prefill-ink)}
   <div class="card" v-if="opsSub==='changelog'">
     <h3>更新记录 <span class="sub">平台能力演进 · 数据来源于版本仓库 · 最新版本 <span class="tag plain mono">v1.7（待发布）</span></span></h3>
     <div class="vlog">
-      <div class="vlog-item" v-for="(v,i) in versions" :key="v.ver" :class="{cur:v.current}">
-        <div class="vlog-axis"><span class="vlog-dot"></span><span class="vlog-line" v-if="i<versions.length-1"></span></div>
+      <div class="vlog-item" v-for="(v,i) in versionsDesc" :key="v.ver" :class="{cur:v.current}">
+        <div class="vlog-axis"><span class="vlog-dot"></span><span class="vlog-line" v-if="i<versionsDesc.length-1"></span></div>
         <div class="vlog-card">
           <div class="vlog-head">
             <span class="vlog-ver">{{v.ver}}</span>
@@ -3067,6 +3067,9 @@ setup(){
      hl:'当前本地版本，尚未打 tag、未发布。'},
   ];
 
+  /* 倒序展示：最新版本置顶（v1.7 待发布在前，一期垫底）；数据数组保持时间正序便于维护 */
+  const versionsDesc=[...versions].reverse();
+
 
   /* ---------- 路由 ---------- */
   /* ---------- v1.5 内网视角 ---------- */
@@ -3147,7 +3150,7 @@ setup(){
     openScreen,templates,impTemplateId,tplModal,tplForm,tplNew,tplEdit,tplSave,tplDelete,tplName,tplCols,tplVm,
     tplFromPreview,useMatchedTemplate,renameVmKey,aiBusy,tplAiDraft,
     intr,intrOpen,loadInternal,intrToggle,intrSub,intrSubs,assetToken,assetCols,assetRowsN,assetBusy,assetDraft,assetOnFile,assetAiDraft,assetApply,
-    aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,versions,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
+    aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,versions,versionsDesc,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
     WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
     aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiData,aiJudgeRow,openFullDetail,openFullDetailById,
