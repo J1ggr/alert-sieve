@@ -143,11 +143,16 @@ header select option{color:var(--ink);background:var(--card)}
 .filelist-cell .sub{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .clickable{cursor:pointer}
 .clickable:hover{filter:brightness(1.12);text-decoration:underline}
-.drawer-mask{position:fixed;inset:0;background:var(--overlay);z-index:60}
-.drawer{position:fixed;top:0;right:0;bottom:0;width:620px;max-width:92vw;background:var(--card);border-left:1px solid var(--line);box-shadow:var(--shadow-drawer);z-index:61;display:flex;flex-direction:column;animation:drawin .22s ease}
-@keyframes drawin{from{transform:translateX(30px);opacity:0}to{transform:none;opacity:1}}
-.drawer-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.drawer-body{padding:14px 16px;overflow-y:auto;flex:1}
+/* ---- 极光青·详情抽屉：非模态右侧滑出 440px，页签 + 底部处置动作条 ---- */
+.drawer{position:fixed;top:0;right:0;bottom:0;width:440px;max-width:94vw;background:var(--card);border-left:1px solid var(--line);box-shadow:var(--shadow-drawer);z-index:61;display:flex;flex-direction:column}
+.drawer-head{padding:14px 18px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.drawer-tabs{display:flex;gap:2px;padding:0 18px;border-bottom:1px solid var(--line)}
+.drawer-tabs button{position:relative;border:0;background:transparent;padding:9px 10px;font-size:var(--fs-12);color:var(--sub);cursor:pointer}
+.drawer-tabs button[aria-selected="true"]{color:var(--ink);font-weight:600}
+.drawer-tabs button[aria-selected="true"]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;background:var(--brand);border-radius:2px 2px 0 0}
+.drawer-foot{display:flex;gap:8px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-raise);align-items:center}
+.drawer-foot .hint{font-size:var(--fs-11);color:var(--sub);margin-right:auto}
+.drawer-body{padding:14px 18px;overflow-y:auto;flex:1}
 main{padding:20px 24px;max-width:1500px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-10);padding:16px;margin-bottom:16px}
 .card h3{font-size:var(--fs-15);margin-bottom:12px;color:var(--ink)}
@@ -1486,26 +1491,64 @@ button.prefill:hover{color:var(--prefill-ink)}
     </div>
   </div>
 </div>
-<!-- ============ v1.5.2 事件详情抽屉（关联事件溯源） ============ -->
-<div class="drawer-mask" v-if="drawerShow" @click.self="drawerClose">
+<!-- ============ v1.5.2 事件详情抽屉（关联事件溯源）· 非模态：保留列表上下文 ============ -->
+<div v-if="drawerShow">
   <!-- P5.5 抽屉焦点管理：容器 tabindex=-1 兜底焦点落点，打开时焦点移入、Escape 关闭、关闭归还触发元素 -->
-  <div class="drawer" ref="drawerBox" tabindex="-1">
+  <div class="drawer" ref="drawerBox" tabindex="-1" role="dialog" aria-label="事件详情抽屉">
     <div class="drawer-head">
       <b>事件详情 #{{drawerSel&&drawerSel.id}}</b>
       <template v-if="drawerSel&&!drawerBusy">
         <span class="tag" :class="prioClass(drawerSel)">{{drawerSel.priority}} {{PRIOS[drawerSel.priority]}}</span>
-        <span class="mono" style="color:var(--brand);font-size:16px">{{drawerSel.score}} 分</span>
+        <span class="mono" style="color:var(--brand);font-size:var(--fs-17)">{{drawerSel.score}} 分</span>
         <span class="sub" v-if="drawerStack.length">溯源层级 {{drawerStack.length+1}}</span>
       </template>
       <span style="flex:1"></span>
       <button class="mini" v-if="drawerStack.length" @click="drawerBack">← 返回</button>
       <button class="mini" @click="drawerClose">✕ 关闭</button>
     </div>
+    <div class="drawer-tabs" role="tablist" aria-label="详情页签">
+      <button type="button" role="tab" :aria-selected="drawerTab==='overview'?'true':'false'" @click="drawerTab='overview'" @keydown.enter.prevent="drawerTab='overview'">概览</button>
+      <button type="button" role="tab" :aria-selected="drawerTab==='evidence'?'true':'false'" @click="drawerTab='evidence'" @keydown.enter.prevent="drawerTab='evidence'">证据</button>
+      <button type="button" role="tab" :aria-selected="drawerTab==='timeline'?'true':'false'" @click="drawerTab='timeline'" @keydown.enter.prevent="drawerTab='timeline'">时间线</button>
+    </div>
     <div class="drawer-body">
       <div v-if="drawerBusy||!drawerSel" class="sub" style="padding:12px">加载中…</div>
-      <ev-detail-body v-else :d="drawerSel"
-        @judge="drawerJudge" @undo="doUndo(drawerSel.id)"
-        @open-related="openDrawerById" @open-full="openFullDetailById"></ev-detail-body>
+      <template v-else-if="drawerTab==='overview'">
+        <ev-detail-body :d="drawerSel"
+          @judge="drawerJudge" @undo="doUndo(drawerSel.id)"
+          @open-related="openDrawerById" @open-full="openFullDetailById"></ev-detail-body>
+      </template>
+      <template v-else-if="drawerTab==='evidence'">
+        <h4 style="font-size:var(--fs-11);color:var(--sub);letter-spacing:.08em;margin:0 0 8px">证据载荷样本</h4>
+        <pre class="raw" style="max-height:240px">{{drawerSel.raw_parsed_text}}</pre>
+        <h4 style="font-size:var(--fs-11);color:var(--sub);letter-spacing:.08em;margin:14px 0 8px">原始数据行</h4>
+        <pre class="raw" style="max-height:180px">{{drawerSel.raw}}</pre>
+        <div v-if="drawerSel.llm_evidence_refs" style="margin-top:10px">
+          <b style="font-size:var(--fs-12)">引用证据：</b>
+          <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+            <span class="tag plain mono" v-for="r in evLlmRefs(drawerSel)" :key="r">{{r}}</span>
+          </div>
+        </div>
+      </template>
+      <template v-else>
+        <div class="tl">
+          <div class="tli"><div><span class="tag plain">事件触发</span> <span class="mono sub">{{drawerSel.time}}</span></div>
+            <div class="sub" v-if="drawerSel.ruleName">{{drawerSel.ruleName}}</div></div>
+          <div class="tli" v-if="drawerSel.llm_judged_at"><div><span class="tag plain">AI 判定</span> <span class="mono sub">{{drawerSel.llm_judged_at}}</span></div>
+            <div class="sub" v-if="drawerSel.llm_reason">{{String(drawerSel.llm_reason).slice(0,80)}}…</div></div>
+          <div class="tli" v-if="drawerSel.verdict"><div><span class="tag" :class="verdictClass(drawerSel)">{{verdictText(drawerSel)}}</span> <span class="mono sub" v-if="drawerSel.verdict_at">{{drawerSel.verdict_at}}</span></div>
+            <div class="sub">判定来源 {{drawerSel.verdict_source||'—'}}</div></div>
+          <div class="tli" v-for="r in (drawerSel.related||[]).slice(0,10)" :key="'rl'+r.id">
+            <div><span class="tag plain">同源事件</span> <span class="mono sub">{{r.time}}</span></div>
+            <div class="sub ell" :title="r.ruleName">#{{r.id}} {{r.ruleName}}</div></div>
+        </div>
+        <p class="sub" v-if="!(drawerSel.related||[]).length">无同源关联事件</p>
+      </template>
+    </div>
+    <div class="drawer-foot">
+      <span class="hint">模型输出仅供参考</span>
+      <button class="mini" @click="drawerJudge('false_positive')">✕ 标记误报</button>
+      <button class="mini primary" @click="drawerJudge('confirmed')">✓ 确认威胁</button>
     </div>
   </div>
 </div>
@@ -2154,6 +2197,7 @@ setup(){
      P5.5 焦点管理：打开时焦点移入抽屉（首交互元素，无则容器 tabindex=-1）、Escape 关闭、关闭后焦点归还触发元素 */
   const drawerShow=ref(false); const drawerSel=ref(null);
   const drawerStack=ref([]); const drawerBusy=ref(false);
+  const drawerTab=ref('overview');
   const drawerBox=ref(null); let drawerOpener=null;
   function focusInto(el){
     if(!el)return;
@@ -2166,6 +2210,7 @@ setup(){
   }
   async function openDrawerById(id){
     const fresh=!drawerShow.value;
+    if(fresh)drawerTab.value='overview';
     if(fresh)drawerOpener=(document.activeElement&&document.activeElement!==document.body)?document.activeElement:null;
     drawerShow.value=true;
     if(drawerSel.value)drawerStack.value.push(drawerSel.value);
@@ -2178,7 +2223,7 @@ setup(){
   function drawerBack(){drawerSel.value=drawerStack.value.pop()||null;if(!drawerSel.value)drawerClose();}
   function drawerClose(){
     const op=drawerOpener; drawerOpener=null;
-    drawerShow.value=false;drawerSel.value=null;drawerStack.value=[];
+    drawerShow.value=false;drawerSel.value=null;drawerStack.value=[];drawerTab.value='overview';
     nextTick(()=>{if(op&&op.isConnected)focusInto(op);});
   }
   async function drawerJudge(v){
@@ -2888,7 +2933,7 @@ setup(){
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
     aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiData,aiJudgeRow,openFullDetail,openFullDetailById,
     evPage,evPages,evTotal,evPageSize,evPageJump,evGo,
-    drawerShow,drawerSel,drawerStack,drawerBusy,drawerBack,drawerClose,drawerJudge,openDrawerById,drawerBox,
+    drawerShow,drawerSel,drawerStack,drawerBusy,drawerTab,drawerBack,drawerClose,drawerJudge,openDrawerById,drawerBox,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,chainsFiltered,chainsThirdCount,chainHideThird,
     chainTgtOpen,tgtShown,
     toasts};
