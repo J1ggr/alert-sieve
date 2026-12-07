@@ -27,7 +27,7 @@
   --num-weight:600;--num-track:-.02em;
   /* ---- 组件层旧名标量：圆角/字号（观感标量沿用既有值） ---- */
   --r-2:2px;--r-4:4px;--r-5:5px;--r-6:6px;--r-8:8px;--r-10:10px;--r-12:12px;--r-round:50%;
-  --fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-14:14px;--fs-15:15px;--fs-17:17px;
+  --fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-14:14px;--fs-15:15px;--fs-16:16px;--fs-17:17px;
   --fs-20:20px;--fs-22:22px;--fs-26:26px;--fs-34:34px;--fs-38:38px;
 }
 /* ---- 语义层 · 浅色（默认） ---- */
@@ -474,6 +474,27 @@ button.prefill:hover{color:var(--prefill-ink)}
 .loadbar{display:flex;align-items:center;gap:10px;color:var(--sub);font-size:var(--fs-13);padding:14px 4px}
 .errbar{background:var(--p0-soft);border:1px solid var(--p0);color:var(--p0);padding:10px 14px;border-radius:var(--r-8);margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:var(--fs-13);font-weight:600}
 .errbar button{padding:2px 10px;font-size:var(--fs-12)}
+/* ---- 更新记录：竖向版本时间线（运营中心子页签）----
+   令牌映射说明：任务书 --surface→--card、--r-md→--r-8、--shadow-xs→--shadow-card、--ink-2→--sub、
+   --signal-soft/--signal-line→--accent-soft/--accent-line（demo 语义注释见令牌层）、--sev-low 绿系→--p2 系；
+   当前版节点强调用 --brand（浅色语义层=accent-ink、深色=accent，均为主题内强调色保证对比度） */
+.vlog{max-width:960px}
+.vlog-item{display:flex;gap:12px}
+.vlog-axis{display:flex;flex-direction:column;align-items:center;flex:none;width:14px}
+.vlog-dot{width:11px;height:11px;border-radius:var(--r-round);background:var(--line-strong);border:2px solid var(--card);box-shadow:0 0 0 1px var(--line);margin-top:5px;flex:none}
+.vlog-item.cur .vlog-dot{background:var(--brand);box-shadow:0 0 0 1px var(--brand),0 0 0 4px var(--accent-soft)}
+.vlog-line{flex:1;width:2px;background:var(--line);margin:2px 0}
+.vlog-card{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-8);box-shadow:var(--shadow-card);padding:12px 14px;margin-bottom:12px}
+.vlog-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vlog-ver{font:700 var(--fs-16) Consolas,monospace;letter-spacing:var(--num-track);font-variant-numeric:tabular-nums;color:var(--ink)}
+.vlog-item.cur .vlog-ver{color:var(--brand)}
+.vlog-date{color:var(--sub);font-size:var(--fs-12);font-variant-numeric:tabular-nums}
+.vlog-pill{font-size:var(--fs-11);font-weight:600;padding:1px 8px;border-radius:var(--r-round);white-space:nowrap}
+.vlog-pill.rel{color:var(--p2);background:var(--p2-soft);border:1px solid var(--p2-line)}
+.vlog-pill.todo{color:var(--sub);background:var(--tag-plain-bg);border:1px solid var(--line-strong)}
+.vlog-theme{font-size:var(--fs-16);font-weight:600;color:var(--ink);margin:6px 0}
+.vlog-list{margin:0 0 8px;padding-left:18px;font-size:var(--fs-13);color:var(--sub);display:grid;gap:3px;line-height:1.5}
+.vlog-hl{background:var(--accent-soft);border-left:3px solid var(--accent-line);border-radius:var(--r-4);padding:7px 10px;font-size:var(--fs-12);color:var(--ink);line-height:1.5}
 </style>
 </head>
 <body>
@@ -1463,6 +1484,24 @@ button.prefill:hover{color:var(--prefill-ink)}
     <table v-if="audit.length" style="table-layout:fixed"><thead><tr><th style="width:56px">#</th><th style="width:150px">时间</th><th style="width:120px">动作</th><th style="width:160px">对象</th><th>详情</th></tr></thead>
       <tbody><tr v-for="a in audit" :key="a.id"><td>{{a.id}}</td><td class="mono">{{a.ts}}</td><td><span class="tag plain">{{a.action}}</span></td><td class="ell" :title="a.target">{{a.target}}</td><td class="sub wrapcell">{{a.detail}}</td></tr></tbody></table>
     <div v-else class="empty"><p>暂无审计记录</p><button class="primary" @click="go('triage')">下一步：去研判模式产生处置记录</button></div>
+  </div>
+  <div class="card" v-if="opsSub==='changelog'">
+    <h3>更新记录 <span class="sub">平台能力演进 · 数据来源于版本仓库 · 最新版本 <span class="tag plain mono">v1.7（待发布）</span></span></h3>
+    <div class="vlog">
+      <div class="vlog-item" v-for="(v,i) in versions" :key="v.ver" :class="{cur:v.current}">
+        <div class="vlog-axis"><span class="vlog-dot"></span><span class="vlog-line" v-if="i<versions.length-1"></span></div>
+        <div class="vlog-card">
+          <div class="vlog-head">
+            <span class="vlog-ver">{{v.ver}}</span>
+            <span class="vlog-date">{{v.date}}</span>
+            <span class="vlog-pill" :class="v.current?'todo':'rel'">{{v.current?'待发布':'已发布'}}</span>
+          </div>
+          <div class="vlog-theme">{{v.theme}}</div>
+          <ul class="vlog-list"><li v-for="f in v.feats" :key="f">{{f}}</li></ul>
+          <div class="vlog-hl" v-if="v.hl">{{v.hl}}</div>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -2945,7 +2984,89 @@ setup(){
     {id:'iocs',name:'IOC 指标',count:iocs.value.length||null},
     {id:'golden',name:'样本库',count:golden.value.length||null},
     {id:'audit',name:'操作审计'},
+    {id:'changelog',name:'更新记录'},
   ]);
+
+  /* ---------- 更新记录：版本时间线 ----------
+     数据口径：git log 真实日期 + docs/ 契约文档主题；一期~v1.5 早于仓库首提交（2026-11-30 squash），
+     无独立 commit 日期，日期栏如实标注；版本号疑点不做臆测。 */
+  const versions=[
+    {ver:'一期',date:'早于仓库首提交',theme:'导入、降噪与看板研判',
+     feats:['批次导入与去重指纹（批次内 INSERT OR IGNORE，记录 dedup_drop）',
+            '规则引擎评分与分数构成（base / asset / chain）',
+            'P0/P1/P2 优先级体系与处置留痕（audit_log）',
+            '可重放批次配置快照（config_hash）',
+            'golden_set 样本库与回归保险丝'],
+     hl:'确定性优先：引擎 core/triage.py 以子进程复用，判定全链可审计、可回放。'},
+    {ver:'二期 v1.2',date:'早于仓库首提交',theme:'多平台模板库与攻击链视图',
+     feats:['多平台导入模板库（Jaccard ≥ 0.6 自动匹配命中）',
+            'event 粒度导入：聚合导出跳过 L1 聚合直评分',
+            'severity 自动猜与来源标注（platform / inferred / default）',
+            '攻击链视图：阶段聚合、端口跳变标记、时间轴',
+            '工作流状态与流转日志（workflow_log）'],
+     hl:'一次配置模板，同格式导出的全平台数据自动命中。'},
+    {ver:'三期 v1.3',date:'早于仓库首提交',theme:'LLM 智能研判与 IOC',
+     feats:['LLM Provider 抽象：OpenAI 兼容 / Ollama、超时重试、断路器、缓存',
+            '校验关口 llm_gate：证据引用核对、候选码池、纯确定性审计',
+            'confidence ≥ 95 判误报自动写 verdict（llm_auto），threat 只出建议',
+            'IOC 指标自动提取与 CSV 导出',
+            '提示词版本化（prompt_versions）与 golden 回归测试'],
+     hl:'LLM 只出草稿，输出未过校验关口不入库。'},
+    {ver:'v1.4',date:'早于仓库首提交',theme:'研判体验优化',
+     feats:['攻击链列表按源 IP 前缀折叠分组',
+            'AI 效果可见化：三态标识、效果统计卡、进卡自动预审',
+            '研判队列 AI 建议 threat 置顶',
+            '大屏新增 AI 研判面板（同口径四数字 + 降噪率）',
+            '提示词 V2'],
+     hl:'AI 开关效果看得见：口径 = 人工工作量，而非 P0/P1 数量。'},
+    {ver:'v1.5',date:'早于仓库首提交',theme:'内网视角与资产体系',
+     feats:['内网视角页：沦陷资产榜 / 横向移动链 / 未登记 IP',
+            'assets 表唯一录入口，跑批自动渲染进批次白名单',
+            '资产三轨导入：JSON 粘贴 / xlsx 上传 + AI 整理 / 网段台账',
+            'zone 分区与端口画像信号接入评分'],
+     hl:'攻击者打入内网之后：看哪些资产沦陷、如何横向，并与外网告警联动溯源。'},
+    {ver:'v1.5.1',date:'2026-11-30',theme:'仓库首版 · FastAPI + Vue3 离线版',
+     feats:['全离线单机部署（SQLite WAL，无外部服务依赖）',
+            '脱敏：真实内网 IP 替换为 RFC5737 文档段',
+            '事件看板 AI 标签行内展开与迷你详情',
+            '关联事件右侧抽屉逐级下钻不丢上下文',
+            '攻击链聚合语义明确 + 纯第三方链过滤'],
+     hl:'初始提交即含完整研判链路（tag v1.5.1）。'},
+    {ver:'v1.5.x 迭代',date:'2026-11-30 ~ 12-03',theme:'AI 研判证据与模型调优',
+     feats:['AI 研判证据加确定性 HTTP 摘要（解决「载荷被截断」看不清真实性）',
+            '「隐藏外→外攻击链」更名消除歧义',
+            '事件看板补分页控件',
+            'LLM 思考模式默认开启（golden 实验 4/7 vs 2/7）',
+            'deepseek-flash 空响应根因修正'],
+     hl:'该区间 commit 未标注版本号，按迭代主题合并（疑点见版本说明）。'},
+    {ver:'v1.5.4',date:'2026-12-04',theme:'五项体验与功能升级 + 商用级视觉切片',
+     feats:['五项体验与功能升级（feat v1.5.4）',
+            'LLM 探针自适应思考型 Provider：空响应且预算截断时放大预算重探',
+            '事件看板新增「AI 建议」筛选（threat / uncertain / false_positive）',
+            '全站表格溢出治理：事件看板 fixed 布局 + 截断悬浮',
+            'P2 ~ P5.5 切片：令牌化收敛 / 占比条 / 可达性收尾'],
+     hl:'稳定版 tag v1.5.4-stable。'},
+    {ver:'v1.6.0-ui',date:'2026-12-04',theme:'品牌化 · Alert Sieve',
+     feats:['Alert Sieve 漏斗 logo 与深蓝顶栏改版',
+            '导入中心资产表文字重叠治理（列宽与截断）',
+            '降噪筛仪表盘：品牌筛母题动效（本地 demo）'],
+     hl:'tag v1.6.0-ui。'},
+    {ver:'v1.6.x',date:'2026-12-07',theme:'极光青商用级 UI（五阶段，未打标）',
+     feats:['设计令牌三层化：品牌层 + 浅/深语义层（极光青①）',
+            '顶栏磁贴 logo / 页面头面包屑 + 降噪筛升级页面主视觉（②③）',
+            '事件看板三栏化：入流 / 表格 / 研判队列联动（④）',
+            '抽屉改非模态 440px + 指挥大屏舞台令牌重写（⑤⑥）',
+            '全站巡检：七页 × 浅深 × 1440/1920 溢出与 console 全清（⑦）',
+            '事件看板列宽与 AI 研判展示回归修复'],
+     hl:'极光青设计令牌三层化是后续所有页面色彩的单一来源。'},
+    {ver:'v1.7',date:'2026-12-07',theme:'更新记录与版本时间线',current:true,
+     feats:['运营中心新增「更新记录」子页签：竖向版本时间线',
+            '版本数据取自 git log 真实日期与 docs/ 契约文档口径',
+            '已发布 / 待发布状态徽标，当前版节点强调',
+            '深浅主题令牌适配，无裸色值'],
+     hl:'当前本地版本，尚未打 tag、未发布。'},
+  ];
+
 
   /* ---------- 路由 ---------- */
   /* ---------- v1.5 内网视角 ---------- */
@@ -3026,7 +3147,7 @@ setup(){
     openScreen,templates,impTemplateId,tplModal,tplForm,tplNew,tplEdit,tplSave,tplDelete,tplName,tplCols,tplVm,
     tplFromPreview,useMatchedTemplate,renameVmKey,aiBusy,tplAiDraft,
     intr,intrOpen,loadInternal,intrToggle,intrSub,intrSubs,assetToken,assetCols,assetRowsN,assetBusy,assetDraft,assetOnFile,assetAiDraft,assetApply,
-    aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
+    aiBatchBusy,aiBatchJob,llmBatchRun,opsSub,opsSubs,versions,adoptModal,adoptMin,adoptBusy,doAdopt,chkBatch,batchSelCount,clearBatchChk,startMerge,mergeMode,mergeIds,mergeNames,exitMerge,
     WF_NEXT:wfNext,wfNext,wfSel,wfClass,doWorkflow,downloadReport,
     evChecked,evCheckedCount,evAllChecked,toggleEvAll,clearEvChecked,doBulk,
     aiSelBusy,aiSelJob,aiJudgeChecked,evLlmTag,evLlmRefs,evAiData,aiJudgeRow,openFullDetail,openFullDetailById,
