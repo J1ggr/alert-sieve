@@ -565,7 +565,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <div class="card grow"><h3>子类型 Top10（点击下钻告警）</h3><div class="chart" ref="chRule"></div></div>
     </div>
     <div class="row">
-      <div class="card grow"><h3>时段分布（点击下钻告警）</h3><div class="chart" ref="chHour"></div></div>
+      <div class="card grow"><h3>时段分布（连续小时桶 · 点击下钻事件）</h3><div class="chart" ref="chHour"></div></div>
       <div class="card grow"><h3>攻击源 Top10（点击下钻告警）</h3><div class="chart" ref="chSrc"></div></div>
     </div>
     <div class="card" v-if="st.trend && st.trend.length"><h3>近批次趋势 <span class="sub">P0/P1 走右轴（量级远小于原始告警，左轴 5 万级会把它压成贴地线）</span></h3><div class="chart" ref="chTrend"></div></div>
@@ -796,6 +796,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <label>判定来源</label><select v-model="evFilter.src" style="width:150px" @change="evGo(1)"><option value="">全部</option><option value="llm_pending">仅 LLM 待复核</option><option value="llm">LLM 相关</option></select>
       <label>AI 建议</label><select v-model="evFilter.ai_suggestion" style="width:120px" @change="evGo(1)"><option value="">全部</option><option value="threat">AI 确证威胁</option><option value="uncertain">AI 待复核</option><option value="false_positive">AI 误报</option></select>
       <input type="search" v-model="evFilter.q" placeholder="搜索 IP / 规则名 / 关键词" style="width:240px" @keyup.enter="evGo(1)">
+      <span v-if="evFilter.time_from" class="tag plain" title="时段分布下钻：仅显示该小时桶内的事件（与柱高同口径）">🕐 {{evFilter.time_from.slice(5,16)}}–{{evFilter.time_to.slice(11,19)}}<button type="button" class="mini" @click="evFilter.time_from='';evFilter.time_to='';evGo(1)" title="清除时段过滤">✕</button></span>
       <button class="primary" @click="evGo(1)">查询</button>
       <button @click="go('triage')">进入研判模式 ★</button>
     </div>
@@ -1704,7 +1705,9 @@ setup(){
   function selectBatch(b){batchId.value=b.id;onBatchChange();go('overview');}
 
   /* ---------- 总览 ---------- */
-  const st=reactive({summary:{},by_priority:[],by_rule:[],by_hour:[],top_src:[],trend:[]});
+  /* hourly：前端按事件真实时间构建的连续小时桶（缺数据桶=0），修复 by_hour 仅含
+     有事件的小时+跨天合并（substr(time,12,2) 丢日期）导致横轴与事件分布错位 */
+  const st=reactive({summary:{},by_priority:[],by_rule:[],by_hour:[],top_src:[],trend:[],hourly:null});
   let stBatch=null; /* P7：记录 st 已加载的批次，事件看板侧栏用它判断是否需补拉当前批次 stats */
   const statFlip=ref(false);
   const ovLoading=ref(false); const ovErr=ref(''); const stLoaded=ref(false);
@@ -1731,10 +1734,12 @@ setup(){
     on('chPie',p=>{if(p.name)drillPriority(p.name.toUpperCase());});
     on('chRule',p=>{if(p.name){alFilter.ruleId='';alFilter.q=p.name;go('alerts');alGo(1);}});
     on('chSrc',p=>{if(p.name){alFilter.srcIp=p.name;go('alerts');alGo(1);}});
-    on('chHour',p=>{if(p.name!=null){const d=(batches.value.find(b=>b.id===batchId.value)||{}).created_at||'2026-11-26';
-      const hh=String(p.name).padStart(2,'0');
-      alFilter.time_from=d.slice(0,10)+' '+hh+':00'; alFilter.time_to=d.slice(0,10)+' '+hh+':59';
-      go('alerts');alGo(1);}});
+    /* 时段分布下钻：用柱桶的精确时间边界过滤事件（与柱高同口径），落到事件看板 */
+    on('chHour',p=>{const bs=st.hourly&&st.hourly.buckets;
+      if(!bs||p.dataIndex==null||!bs[p.dataIndex])return;
+      const bk=bs[p.dataIndex];
+      Object.assign(evFilter,{priority:'',verdict:'',src:'',ai_suggestion:'',q:'',time_from:bk.from,time_to:bk.to});
+      go('events');evGo(1);});
   }
   function renderCharts(){
     /* 严重度/品牌色从 TOKENS 读取（:root 令牌运行时镜像，见脚本头部） */
@@ -1756,10 +1761,17 @@ setup(){
     mkChart('chRule',{tooltip:{},grid:{left:170,right:30,bottom:30,top:20},
       xAxis:{type:'value'},yAxis:{type:'category',data:st.by_rule.map(r=>r.ruleName),inverse:true},
       series:[{type:'bar',data:st.by_rule.map(r=>r.n),itemStyle:{color:C.brand},barMaxWidth:18}]});
-    mkChart('chHour',{tooltip:{},grid:{left:50,right:30,bottom:30,top:20},
-      xAxis:{type:'category',data:st.by_hour.map(h=>h.h)},
-      yAxis:{type:'value'},
-      series:[{type:'line',data:st.by_hour.map(h=>h.n),smooth:true,areaStyle:{opacity:.15},itemStyle:{color:C.brand}}]});
+    /* 时段分布：连续时间桶（按事件真实 min~max 逐小时铺满，缺数据=0），
+       刻度等时距；后端 by_hour 只含有事件的"小时-of-day"且跨天合并，不能用 */
+    if(st.hourly){
+      const hb=st.hourly,step=Math.max(1,Math.ceil(hb.labels.length/12));
+      mkChart('chHour',{tooltip:{formatter:p=>hb.buckets[p.dataIndex].from.slice(5,16)+' – '+
+          hb.buckets[p.dataIndex].to.slice(5,19)+' · '+p.value.toLocaleString('en-US')+' 条 · 点击下钻'},
+        grid:{left:50,right:16,bottom:30,top:20},
+        xAxis:{type:'category',data:hb.labels,axisLabel:{interval:step-1,fontSize:10}},
+        yAxis:{type:'value'},
+        series:[{type:'bar',data:hb.n,barMaxWidth:10,itemStyle:{color:C.brand}}]});
+    }else if(charts.chHour){charts.chHour.clear();}  /* 桶数据未就绪前清空旧图，避免展示错位口径 */
     mkChart('chSrc',{tooltip:{},grid:{left:130,right:30,bottom:30,top:20},
       xAxis:{type:'value'},yAxis:{type:'category',data:st.top_src.map(s=>s.srcIp),inverse:true},
       /* 攻击源 Top10 与子类型 Top10 统一用品牌蓝（中性主数据色）；红色只留给严重度警示语义 */
@@ -1788,6 +1800,8 @@ setup(){
       Object.assign(st,d);
       stBatch=batchId.value;
       stLoaded.value=true;
+      st.hourly=null;                 /* 批次口径变更：旧桶立即失效（renderCharts 会清空旧图） */
+      buildHourly(batchId.value);     /* 异步构建连续时间桶，完成后重绘时段分布 */
       loadAiEffect(); loadLlmCfg();
       await nextTick();
       statFlip.value=true;
@@ -1795,7 +1809,46 @@ setup(){
     }catch(e){ovErr.value=e.message;toast(e.message,'err');}
     ovLoading.value=false;
   }
-  function drillPriority(p){evFilter.priority=p;evFilter.verdict='';go('events');loadEvents();}
+  /* 连续时间桶：全量事件按真实时间逐小时分桶（>14 天时退化为按天），
+     柱高与 /api/events 桶区间条数严格一致，下钻过滤用同一桶边界 */
+  let hourTok=0;
+  async function buildHourly(bid){
+    const tok=++hourTok;
+    try{
+      let rows=[],off=0,total=Infinity;
+      while(off<total){
+        const d=await api('/events?batch_id='+bid+'&limit=500&offset='+off);
+        total=d.total||0;
+        const rr=d.rows||[];
+        rows=rows.concat(rr); off+=rr.length;
+        if(!rr.length||off>100000)break;
+      }
+      if(tok!==hourTok||stBatch!==bid)return;
+      const times=rows.map(r=>String(r.time||'')).filter(s=>s.length>=16).sort();
+      if(!times.length){st.hourly={labels:[],n:[],buckets:[]};renderCharts();return;}
+      const dayMode=(new Date(times[times.length-1].slice(0,10))
+        -new Date(times[0].slice(0,10)))/86400000>14;
+      const pad=n=>String(n).padStart(2,'0');
+      const labels=[],n=[],buckets=[];
+      const stepKey=dayMode?10:13, unit=dayMode?'day':'hour';
+      const counts={};
+      times.forEach(s=>{const k=s.slice(0,stepKey);counts[k]=(counts[k]||0)+1;});
+      /* 桶起点：hour 模式 'YYYY-MM-DD HH' → '...THH:00:00'；day 模式 'YYYY-MM-DD' → '...T00:00:00' */
+      const toStart=s=>dayMode?s.slice(0,10)+'T00:00:00':s.slice(0,13).replace(' ','T')+':00:00';
+      let d=new Date(toStart(times[0]));
+      const end=new Date(toStart(times[times.length-1]));
+      for(;d<=end;d.setTime(d.getTime()+(dayMode?86400000:3600000))){
+        const key=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())
+          +(dayMode?'':' '+pad(d.getHours()));
+        labels.push(dayMode?key.slice(5):key.slice(5)+':00');
+        n.push(counts[key]||0);
+        buckets.push({from:key+(dayMode?' 00:00:00':':00:00'),to:key+(dayMode?' 23:59:59':':59:59')});
+      }
+      st.hourly={labels,n,buckets};
+      if(stBatch===bid)renderCharts();
+    }catch(e){/* 桶构建失败时保持旧图清空态，不打断总览 */}
+  }
+  function drillPriority(p){evFilter.priority=p;evFilter.verdict='';evFilter.time_from='';evFilter.time_to='';go('events');loadEvents();}
 
   /* ---------- 导入中心 ---------- */
   const stdFields=['time','srcIp','srcPort','destIp','destPort','ruleId','ruleName','severity','appProtocol','payload'];
@@ -1943,12 +1996,14 @@ setup(){
   }
 
   /* ---------- 事件看板 ---------- */
-  const evFilter=reactive({priority:'',verdict:'',src:'',ai_suggestion:'',q:''});
+  /* time_from/time_to 为前端过滤的精确时间桶（时段分布下钻），/api/events 无时间参数，
+     该模式下拉全量分页后在客户端按同一桶边界过滤再分页，保证柱高=表格行数 */
+  const evFilter=reactive({priority:'',verdict:'',src:'',ai_suggestion:'',q:'',time_from:'',time_to:''});
   const events=ref([]); const evSel=ref(null);
   const evLoading=ref(false); const evErr=ref('');
   /* 空态区分：有筛选条件时"筛选无结果"（给清除入口），否则"批次无数据"（引导导入） */
-  const evHasFilter=computed(()=>!!(evFilter.priority||evFilter.verdict||evFilter.src||evFilter.ai_suggestion||evFilter.q));
-  function clearEvFilter(){Object.assign(evFilter,{priority:'',verdict:'',src:'',ai_suggestion:'',q:''});evGo(1);}
+  const evHasFilter=computed(()=>!!(evFilter.priority||evFilter.verdict||evFilter.src||evFilter.ai_suggestion||evFilter.q||evFilter.time_from));
+  function clearEvFilter(){Object.assign(evFilter,{priority:'',verdict:'',src:'',ai_suggestion:'',q:'',time_from:'',time_to:''});evGo(1);}
   /* v1.4：llmtag 三态色标（threat 红/FP 蓝/uncertain 黄/人工灰优先） */
   function llmTag(e){
     const src=String(e.verdict_source||'');
@@ -2111,31 +2166,61 @@ setup(){
     adoptBusy.value=false;
   }
 
+  /* 时间桶模式的客户端缓存：仅翻页（evGo）复用；其余任何刷新一律重拉，避免处置回写后数据陈旧 */
+  const evTimeCache={key:'',rows:[]};
+  let evKeepTimeCache=false;
   async function loadEvents(){
     if(!batchId.value && !mergeMode.value)return;
+    if(!evKeepTimeCache){evTimeCache.key='';evTimeCache.rows=[];}
+    evKeepTimeCache=false;
     evLoading.value=true; evErr.value='';
     try{
-      const p=new URLSearchParams({limit:evPageSize,offset:(evPage.value-1)*evPageSize});
+      const q0=new URLSearchParams();
       if(mergeMode.value && mergeIds.value.length){
-        p.set('batch_ids',mergeIds.value.join(','));
+        q0.set('batch_ids',mergeIds.value.join(','));
       } else {
-        p.set('batch_id',batchId.value);
+        q0.set('batch_id',batchId.value);
       }
-      if(evFilter.priority)p.set('priority',evFilter.priority);
-      if(evFilter.verdict)p.set('verdict',evFilter.verdict==='unhandled'?'_none':evFilter.verdict);
-      if(evFilter.src)p.set('source',evFilter.src);
-      if(evFilter.ai_suggestion)p.set('ai_suggestion',evFilter.ai_suggestion);
-      if(evFilter.q)p.set('q',evFilter.q);
-      const d=await api('/events?'+p.toString());
-      let rows=d.rows||[];
-      evTotal.value=d.total||0;
-      if(d.batch_names && Object.keys(d.batch_names).length)mergeNames.value=d.batch_names;
-      events.value=rows;
-      loadAiEffect();
+      if(evFilter.priority)q0.set('priority',evFilter.priority);
+      if(evFilter.verdict)q0.set('verdict',evFilter.verdict==='unhandled'?'_none':evFilter.verdict);
+      if(evFilter.src)q0.set('source',evFilter.src);
+      if(evFilter.ai_suggestion)q0.set('ai_suggestion',evFilter.ai_suggestion);
+      if(evFilter.q)q0.set('q',evFilter.q);
+      if(evFilter.time_from){
+        /* 时段桶下钻：服务端无时间参数 → 全量分页 + 客户端按同一桶边界过滤 */
+        const skey=q0.toString();
+        if(evTimeCache.key!==skey){
+          let all=[],off=0,total=Infinity;
+          while(off<total){
+            const p=new URLSearchParams(skey);
+            p.set('limit','500');p.set('offset',String(off));
+            const d=await api('/events?'+p.toString());
+            total=d.total||0;
+            const rr=d.rows||[];
+            all=all.concat(rr); off+=rr.length;
+            if(!rr.length||off>100000)break;
+          }
+          evTimeCache.key=skey; evTimeCache.rows=all;
+        }
+        const f=evTimeCache.rows.filter(r=>String(r.time||'')>=evFilter.time_from
+          &&String(r.time||'')<=evFilter.time_to);
+        evTotal.value=f.length;
+        const s=(evPage.value-1)*evPageSize;
+        events.value=f.slice(s,s+evPageSize);
+        loadAiEffect();
+      }else{
+        const p=new URLSearchParams(q0);
+        p.set('limit',String(evPageSize));p.set('offset',String((evPage.value-1)*evPageSize));
+        const d=await api('/events?'+p.toString());
+        evTotal.value=d.total||0;
+        if(d.batch_names && Object.keys(d.batch_names).length)mergeNames.value=d.batch_names;
+        events.value=d.rows||[];
+        loadAiEffect();
+      }
     }catch(e){evErr.value=e.message;toast(e.message,'err');}
     evLoading.value=false;
   }
-  function evGo(n){evPage.value=Math.min(Math.max(1,n),evPages.value);loadEvents();}
+  function evGo(n){evPage.value=Math.min(Math.max(1,n),evPages.value);evKeepTimeCache=true;loadEvents();}
   async function openEvent(e){openEventById(e.id);}
   /* 行内折叠展开：懒加载事件详情，缓存复用 */
   const evExpanded=reactive({});
