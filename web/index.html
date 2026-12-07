@@ -106,20 +106,34 @@ header{background:var(--header-bg);border-bottom:1px solid var(--brand-hair);pad
 /* 主题切换按钮（顶栏深底适配） */
 .theme-toggle{background:rgba(255,255,255,.08);border:1px solid var(--brand-hair);color:var(--brand-sub);border-radius:var(--r-6);width:32px;height:32px;padding:0;font-size:var(--fs-14);cursor:pointer;flex:none;display:grid;place-items:center}
 .theme-toggle:hover{background:rgba(255,255,255,.14);color:var(--brand-ink)}
-/* ---- 品牌区：三层渐窄漏斗线框 + 高亮菱形（筛出的信号）+ 双行字标 ---- */
-.brand{display:flex;align-items:center;gap:9px;flex:none}
-.brand-logo{display:block;flex:none}
+/* ---- 品牌区：磁贴(28px 渐变+内高光) + 三层漏斗线框 + 双行字标 ---- */
+.brand{display:flex;align-items:center;gap:10px;flex:none}
+.brand-logo{display:block;flex:none;width:28px;height:28px;padding:5px;border-radius:8px;
+  background:linear-gradient(150deg,var(--tile-a) 0%,var(--tile-b) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.07),0 2px 8px rgba(0,0,0,.45)}
 .brand-word{display:flex;flex-direction:column;justify-content:center;gap:1px}
-.brand-name{color:#FFFFFF;font-weight:600;font-size:var(--fs-15);line-height:1.15;letter-spacing:.2px;white-space:nowrap}
-.brand-sub{display:block;color:rgba(255,255,255,.62);font-size:var(--fs-11);line-height:1.15;white-space:nowrap}
-nav{display:flex;gap:4px;flex:1}
-nav a{padding:6px 14px;border-radius:var(--r-6);cursor:pointer;color:rgba(255,255,255,.72);user-select:none;white-space:nowrap}
-nav a:hover{background:rgba(255,255,255,.12);color:#FFFFFF}
-nav a.on{background:rgba(255,255,255,.18);color:#FFFFFF}
+.brand-name{color:var(--brand-ink);font-weight:600;font-size:var(--fs-14);line-height:1.15;letter-spacing:.01em;white-space:nowrap}
+.brand-sub{display:block;color:var(--brand-sub);font-size:var(--fs-11);line-height:1.15;white-space:nowrap;letter-spacing:.04em}
+nav{display:flex;align-items:center;gap:2px;height:100%;flex:1}
+/* 主导航：当前页底部 2px 强调色指示线（demo .nav a[aria-current] 同语义） */
+nav a{position:relative;display:flex;align-items:center;height:100%;padding:0 12px;cursor:pointer;color:var(--brand-sub);user-select:none;white-space:nowrap;font-size:var(--fs-13);transition:color var(--dur-1)}
+nav a:hover{color:var(--brand-ink)}
+nav a.on{color:var(--brand-ink);font-weight:600}
+nav a.on::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--accent)}
 nav a .kbdhint{font-size:var(--fs-11);opacity:.75;margin-left:4px}
-/* 顶栏批次下拉深底适配（原生 option 回退浅底深字，保证下拉列表可读） */
-header select{background:rgba(255,255,255,.08);color:#FFFFFF;border-color:rgba(255,255,255,.25)}
-header select option{color:var(--ink);background:#FFFFFF}
+/* 顶栏批次下拉：深底芯片适配（原生 option 回退浅底深字，保证下拉列表可读） */
+header select{max-width:220px;background:rgba(255,255,255,.05);border-color:var(--brand-hair);color:var(--brand-sub);height:32px}
+header select:hover{color:var(--brand-ink);border-color:rgba(255,255,255,.18)}
+header select option{color:var(--ink);background:var(--card)}
+/* ---- 页面头：面包屑 + 标题 + 右侧真实批次信息芯片 ---- */
+.page-head{display:flex;align-items:flex-end;gap:var(--fs-17);margin-bottom:14px;flex-wrap:wrap}
+.page-head .crumbs{display:flex;align-items:center;gap:6px;font-size:var(--fs-12);color:var(--sub);margin-bottom:6px}
+.page-head .crumbs b{color:var(--ink);font-weight:500}
+.page-head h1{font-size:var(--fs-20);font-weight:600;letter-spacing:-.01em;line-height:1.15;color:var(--ink)}
+.metachips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-6);font-size:var(--fs-12);
+  background:var(--card);border:1px solid var(--line);color:var(--sub);box-shadow:0 1px 2px rgba(15,23,32,.05)}
+.chip b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
 .subtabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
 .subtabs a{padding:5px 14px;border-radius:var(--r-6);cursor:pointer;color:var(--sub);user-select:none;white-space:nowrap;font-size:var(--fs-13);border:1px solid var(--line);background:var(--card)}
 .subtabs a:hover{color:var(--ink);border-color:var(--sub)}
@@ -357,7 +371,7 @@ button.prefill:hover{color:var(--prefill-ink)}
 <div id="app" v-cloak>
 <header>
   <div class="brand" title="Alert Sieve · 告警研判平台">
-    <svg class="brand-logo" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" focusable="false">
+    <svg class="brand-logo" width="18" height="18" viewBox="0 0 26 26" aria-hidden="true" focusable="false">
       <!-- 三层渐窄漏斗线框 -->
       <path d="M3.5 4 H22.5 L19.8 8.2 H6.2 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
       <path d="M6.5 10 H19.5 L16.5 16 H9.5 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
@@ -391,6 +405,17 @@ button.prefill:hover{color:var(--prefill-ink)}
 </div>
 
 <main>
+<div class="page-head">
+  <div>
+    <div class="crumbs">告警研判 <span>/</span> <b>{{tabName}}</b></div>
+    <h1>{{tabName}}</h1>
+  </div>
+  <div class="metachips" v-if="curBatch">
+    <span class="chip"><i style="width:6px;height:6px;border-radius:50%;background:var(--brand);display:inline-block"></i>批次 <b>#{{curBatch.id}}</b> · {{curBatch.name}}</span>
+    <span class="chip">原始 <b>{{fmt(curBatch.n_raw)}}</b> → 事件 <b>{{fmt(curBatch.n_events)}}</b></span>
+    <span class="chip">P0 <b :style="{color:'var(--p0)'}">{{fmt(curBatch.p0)}}</b> / P1 <b :style="{color:'var(--p1)'}">{{fmt(curBatch.p1)}}</b></span>
+  </div>
+</div>
 <!-- ============ 总览 ============ -->
 <section v-if="tab==='overview'">
   <template v-if="!batchId">
@@ -1399,6 +1424,9 @@ setup(){
   /* ---------- 基础 ---------- */
   const tabs=[{id:'overview',name:'总览'},{id:'import',name:'导入中心'},{id:'events',name:'事件看板'},
     {id:'triage',name:'研判模式',hint:'★'},{id:'alerts',name:'告警浏览'},{id:'chains',name:'攻击链'},{id:'internal',name:'内网视角'},{id:'ops',name:'运营中心'}];
+  /* 页面头：面包屑/标题/批次芯片（真实批次数据，不虚构采集器字段） */
+  const tabName=computed(()=>(tabs.find(t=>t.id===tab.value)||{}).name||'');
+  const curBatch=computed(()=>batches.value.find(b=>b.id===batchId.value)||null);
   function openScreen(){window.open('/screen.html');}
   /* ---------- 主题（浅/深，默认浅色，localStorage arpt.theme 记忆） ---------- */
   const theme=ref(document.documentElement.getAttribute('data-theme')||'light');
@@ -2638,7 +2666,7 @@ setup(){
     });
     window.addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
   });
-  return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,sevOf,theme,toggleTheme,
+  return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,sevOf,theme,toggleTheme,tabName,curBatch,
     st,statFlip,drillPriority,prioSummary,chPie,chRule,chHour,chSrc,chTrend,
     evHasFilter,clearEvFilter,
     stdFields,impFiles,impName,impBusy,preview,mapEdit,job,onFiles,doPreview,doImport,fileListText,
