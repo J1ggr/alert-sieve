@@ -90,11 +90,15 @@ CODE_TABLE = [
 ]
 
 TRUNC = 500
+TRUNC_EVIDENCE = 1600          # 普通证据条目上限
+TRUNC_EVIDENCE_DIGEST = 2400   # HTTP 摘要证据上限（摘要含 URL/请求行/hex解码等关键字段，预算放宽）
 
 
 def _trunc(s, n=TRUNC):
     s = str(s or "")
-    return s if len(s) <= n else s[:n] + "…(截断)"
+    if len(s) <= n:
+        return s
+    return s[:n] + "…[截断 %d 字]" % (len(s) - n)
 
 
 def suggest_codes(rule_id: str, rule_name: str):
@@ -128,27 +132,33 @@ def build_card(event: dict, samples: list, related: list) -> str:
     if event.get("direction"):
         line3 += " · 方向：%s（zone: %s）" % (event["direction"], event.get("zone_note", "-"))
     evidences = []
+    ev_limits = []  # v1.5.6：逐证据预算——摘要证据含关键字段（URL/请求行/hex解码）放宽
     for s in (samples or [])[:5]:
         body = s.get("raw") or s.get("payload") or json.dumps(
             {k: s.get(k) for k in ("time", "srcIp", "destIp", "ruleName")}, ensure_ascii=False)
         digest = s.get("http_digest")
         if digest:
-            # v1.5.2：确定性 HTTP 摘要不截断（含 method/URL/参数/响应状态+解码体/请求头要点），
-            # 载荷原文短截——关键字段在 dptech syslog JSON 尾部，500 截断会全部丢失
-            evidences.append("[HTTP摘要]\n%s\n[载荷原文·截断] %s" % (digest, body[:300]))
+            # v1.5.6：确定性 HTTP 摘要含全部关键字段证据（保送不截断），载荷原文短截
+            # 并显式标注剩余字数；整条证据预算放宽到 2400，防关键字段落入截断尾
+            ev_limits.append(TRUNC_EVIDENCE_DIGEST)
+            body_show = body[:300] + ("…[截断 %d 字]" % (len(body) - 300) if len(body) > 300 else "")
+            evidences.append("[HTTP摘要]\n%s\n[载荷原文·截断] %s" % (digest, body_show))
         else:
+            ev_limits.append(TRUNC_EVIDENCE)
             evidences.append("[载荷] %s" % body)
     for r in (related or [])[:3]:
         evidences.append("[关联] %s %s → %s (%s)" % (
             r.get("time", ""), r.get("ruleName", ""), r.get("destIp", ""),
             r.get("priority", "")))
+        ev_limits.append(TRUNC_EVIDENCE)
     lines = [line1, line2, line3, "证据："]
     if not evidences:
         evidences.append("[载荷] %s" % json.dumps(
             {k: event.get(k) for k in ("time", "srcIp", "destIp", "ruleId", "ruleName")},
             ensure_ascii=False))
+        ev_limits.append(TRUNC_EVIDENCE)
     for i, ev in enumerate(evidences, start=1):
-        lines.append("E%d %s" % (i, _trunc(ev, 1600)))
+        lines.append("E%d %s" % (i, _trunc(ev, ev_limits[i - 1])))
     lines.append("候选码：%s" % " / ".join(suggest_codes(event.get("ruleId", ""),
                                                         event.get("ruleName", ""))))
     return "\n".join(lines)

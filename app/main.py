@@ -2844,11 +2844,45 @@ def llm_effect(batch_id: int):
     return r
 
 
+def _parse_cef_ext(text: str) -> dict:
+    """CEF 扩展区（key=value，tab 分隔，值可单引号包裹）→ dict。
+    dptech 态势感知「原始事件」是 CEF 扩展串而非 syslog+JSON——首个 '{' 常出现在攻击
+    载荷里（如 sort={${passthru(...)}}），旧逻辑误当 JSON 解析必失败，导致 URI/请求行/
+    ids_match_feature 等字段证据全部丢失（热修 v1.5.6 根因）。"""
+    out = {}
+    m = re.search(r"CEF:\d+\|", text)
+    ext = text[m.end():] if m else text
+    for tok in ext.split("\t"):
+        mm = re.match(r"([A-Za-z0-9_.]+)=(.*)", tok.strip(), re.S)
+        if mm:
+            k, v = mm.group(1), mm.group(2).strip()
+            if len(v) >= 2 and v[0] == "'" and v[-1] == "'":
+                v = v[1:-1]
+            v = v.replace("\\=", "=")  # CEF 转义：\= → =
+            if k not in out and v != "":
+                out[k] = v
+    return out
+
+
+def _hex_ascii(s: str):
+    """hex 字符串 → ASCII（全 hex 且偶数长度才尝试）；失败返回 None（调用方保留原文）"""
+    s = str(s or "").strip()
+    if len(s) < 4 or len(s) % 2 or not re.fullmatch(r"[0-9a-fA-F]+", s):
+        return None
+    try:
+        return bytes.fromhex(s).decode("ascii")
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
 def _http_digest(s: dict):
     """dptech 态势感知 HTTP 告警 → 紧凑摘要（确定性预处理）。
-    从 原始事件(syslog+JSON) 与 raw(CSV 行) 提取 method/URL/参数/请求体/响应状态+解码响应体/
-    请求头要点（token 仅标注存在不回显全文）/设备字段。解析失败返回 None。"""
+    证据字段保送（v1.5.6 热修）：URL/uri/http_req_line/请求体/ids_match_feature(hex解码)/
+    响应码+解码响应体 是判误报/确证的核心证据，完整传递不截断；设备指纹/规则ID/ATT&CK
+    字段保留；device_id/tenant_id/log_id 等治理字段压到最末。数据源优先级：
+    CEF 扩展串（原始事件）→ syslog JSON message → CSV 行字段。解析失败返回 None。"""
     import base64 as _b64
+    from urllib.parse import unquote as _unquote
     payload = str(s.get("payload") or "")
     raw = str(s.get("raw") or "")
     msg = {}
@@ -2877,15 +2911,43 @@ def _http_digest(s: dict):
         row = json.loads(raw) if raw else {}
     except (ValueError, TypeError):
         row = {}
-    if not msg and not row:
+    # v1.5.6：CEF 扩展串解析（syslog+JSON 之外的第三条数据源路径）
+    cef = {}
+    for _src in (payload, str(row.get("原始事件") or "")):
+        if "CEF:" in _src:
+            cef = _parse_cef_ext(_src)
+            if cef:
+                break
+    if not msg and not cef and not row:
         return None
     lines = []
-    method = msg.get("method") or "?"
-    host = msg.get("httpHostname") or ""
-    url = msg.get("httpUrl") or ""
-    param = str(msg.get("httpUrlParam") or "")[:150]
-    lines.append("请求行: %s %s%s%s" % (method, host, url, ("?" + param) if param else ""))
-    lines.append("请求体: %s" % (msg.get("qBody") or row.get("请求Body") or "NULL"))
+    # —— 关键证据字段：保送，不截断 ——
+    method = cef.get("http_method") or msg.get("method") or ""
+    host = cef.get("http_host") or msg.get("httpHostname") or ""
+    uri = cef.get("uri") or cef.get("url") or row.get("URL") or ""
+    req_line = cef.get("http_req_line") or ""
+    if req_line:
+        lines.append("请求行: %s" % req_line)
+    elif method or uri or host:
+        param = str(msg.get("httpUrlParam") or "")[:150]
+        lines.append("请求行: %s %s%s%s" % (method or "?", host, uri,
+                                           ("?" + param) if param else ""))
+    else:
+        lines.append("请求行: ?（原始事件无可解析的 HTTP 请求行字段）")
+    if uri and uri not in (req_line or ""):
+        lines.append("URL: %s" % uri)
+    imf = cef.get("ids_match_feature") or ""
+    if imf:
+        dec = _hex_ascii(imf)
+        if dec is not None:
+            plain = _unquote(dec)
+            lines.append("ids_match_feature(hex解码): %s" % plain)
+            if plain != dec:
+                lines.append("ids_match_feature(解码前URL编码): %s" % dec)
+        else:
+            lines.append("ids_match_feature(hex原文·解码失败): %s" % imf)
+    body = msg.get("qBody") or row.get("请求Body") or cef.get("qBody") or ""
+    lines.append("请求体: %s" % (body or "NULL"))
     status = msg.get("httpStatus") or row.get("请求响应码") or ""
     rbody_b64 = msg.get("rBody") or row.get("响应内容") or ""
     rbody_show = rbody_b64[:80] + ("…" if len(rbody_b64) > 80 else "")
@@ -2902,6 +2964,11 @@ def _http_digest(s: dict):
     for h in heads:
         if isinstance(h, dict) and h.get("name"):
             hmap[str(h["name"]).lower()] = str(h.get("value", ""))
+    if not hmap and cef.get("http_req_hdr"):
+        for ln in cef["http_req_hdr"].split("\\n"):
+            if ":" in ln:
+                k, _, v = ln.partition(":")
+                hmap[k.strip().lower()] = v.strip()
     pts = []
     if hmap.get("authorization", "").lower().startswith("bearer "):
         pts.append("Authorization: Bearer JWT(长度%d，疑似业务会话)" % len(hmap["authorization"]))
@@ -2914,14 +2981,27 @@ def _http_digest(s: dict):
         pts.append("UA: %s" % hmap["user-agent"][:50])
     if pts:
         lines.append("请求头要点: " + " · ".join(pts))
-    extras = []
-    for k, label in (("dstAssetName", "目的资产"), ("vendor", "厂商"), ("devIp", "探针"), ("threattype", "威胁类型")):
-        v = msg.get(k)
+    # —— 设备指纹 / 规则 / ATT&CK 字段：保留 ——
+    for k, label in (("rule_id", "规则ID"), ("att_tac", "ATT&CK战术"), ("att_tec", "ATT&CK技术"),
+                     ("kill_chain_phase", "杀伤链阶段"), ("severity_score", "设备评分"),
+                     ("confidence", "设备置信度"), ("attack_res", "攻击结果"),
+                     ("threat_desc", "威胁描述"), ("dstAssetName", "目的资产"), ("vendor", "厂商"),
+                     ("devIp", "探针"), ("threattype", "威胁类型")):
+        v = msg.get(k) or cef.get(k)
         if v not in (None, "", "NULL"):
-            extras.append("%s=%s" % (label, v))
-    if extras:
-        lines.append(" ".join(extras))
-    out = "\n".join(lines)[:900]
+            lines.append("%s=%s" % (label, v))
+    # —— 治理字段：压到最末，超预算时优先截断 ——
+    gov = ["%s=%s" % (k, str(cef.get(k))[:40])
+           for k in ("device_id", "tenant_id", "log_id", "device_ip", "device_name")
+           if cef.get(k)]
+    if gov:
+        lines.append("治理: " + " ".join(gov))
+    # —— CEF 原始长串：冗余源（字段级证据已在上方），截断并显式标注 ——
+    if cef:
+        cef_src = payload if "CEF:" in payload else str(row.get("原始事件") or "")
+        if len(cef_src) > 300:
+            lines.append("CEF原文(冗余·截断): %s…[截断 %d 字]" % (cef_src[:300], len(cef_src) - 300))
+    out = "\n".join(lines)
     return out or None
 
 
