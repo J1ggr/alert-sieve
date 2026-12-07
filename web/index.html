@@ -232,6 +232,9 @@ a.btn:hover{border-color:var(--brand);color:var(--brand)}
 .wrapcell{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 .addrcell{white-space:nowrap;overflow:hidden}
 .tag,.sub,.mono,.rulename,.explain .formula{overflow-wrap:anywhere}
+/* 规则列两行折行：完整显示规则名（超出 2 行省略，悬浮 title 全名），替代单行截断 */
+.rulecell{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-word;line-height:1.4}
+td.rulecell{vertical-align:middle;min-height:calc(2*1.4em)}
 /* ---- 事件看板行内折叠展开 ---- */
 /* P5.5 行展开键盘化：裸 td 不可聚焦 → td 内包真按钮（重置默认样式，视觉仍为 ▸ 箭头），Enter/Space 可开合 */
 td.expcell{text-align:center;user-select:none}
@@ -508,6 +511,20 @@ button.prefill:hover{color:var(--prefill-ink)}
 .vlog-theme{font-size:var(--fs-16);font-weight:600;color:var(--ink);margin:6px 0}
 .vlog-list{margin:0 0 8px;padding-left:18px;font-size:var(--fs-13);color:var(--sub);display:grid;gap:3px;line-height:1.5}
 .vlog-hl{background:var(--accent-soft);border-left:3px solid var(--accent-line);border-radius:var(--r-4);padding:7px 10px;font-size:var(--fs-12);color:var(--ink);line-height:1.5}
+/* ---- v1.7 攻击链·同源关联视图（全部走设计令牌，无裸色值）---- */
+.corr-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:10px}
+.corr-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-8);padding:10px 12px;min-width:0}
+.corr-card.hi{border-color:var(--accent-line);box-shadow:0 0 0 1px var(--accent-line)}
+.corr-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.corr-pill{font-size:var(--fs-11);font-weight:600;padding:1px 8px;border-radius:var(--r-round);white-space:nowrap}
+.corr-pill.hi{color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent-line)}
+.corr-pill.mid{color:var(--sub);background:var(--tag-plain-bg);border:1px solid var(--line-strong)}
+.basis-tag{font-size:var(--fs-11);padding:1px 7px;border-radius:var(--r-round);border:1px solid var(--line);color:var(--sub);background:var(--bg2);white-space:nowrap}
+.corr-anchor{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-13)}
+.corr-ip{font-family:Consolas,monospace;font-size:var(--fs-13);border:1px solid var(--line);border-radius:var(--r-4);padding:1px 6px;background:var(--bg2);white-space:nowrap}
+.corr-ip:hover{border-color:var(--brand);color:var(--brand)}
+.corr-members{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:7px 0}
+.corr-summary{font-size:var(--fs-12);color:var(--sub);line-height:1.5}
 </style>
 </head>
 <body>
@@ -868,7 +885,7 @@ button.prefill:hover{color:var(--prefill-ink)}
     <table v-if="events.length" class="events-table" style="table-layout:fixed"><thead><tr>
       <th style="width:30px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
       <th style="width:30px">详情</th>
-      <th style="width:142px">时间</th><th v-if="mergeMode" style="width:64px">批次</th><th style="width:80px">优先级</th><th style="width:40px">分数</th><th style="width:62px">规则</th><th>源 / 目标资产</th><th style="width:54px">命中</th><th style="width:204px">处置状态</th><th style="width:72px">工单状态</th></tr></thead>
+      <th style="width:142px">时间</th><th v-if="mergeMode" style="width:64px">批次</th><th style="width:80px">优先级</th><th style="width:36px">分数</th><th style="width:96px">规则</th><th>源 / 目标资产</th><th style="width:46px">命中</th><th style="width:204px">处置状态</th><th style="width:64px">工单状态</th></tr></thead>
       <tbody><template v-for="e in events" :key="e.id">
         <tr class="rowclick" @click="openEvent(e)">
           <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
@@ -882,7 +899,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           <td v-if="mergeMode" class="sub mono"><span class="ellblk" style="font-size:12px" :title="'#'+e.batch_id+' '+(mergeNames[e.batch_id]||'')">#{{e.batch_id}}</span><span class="ellblk fs-xs" :title="mergeNames[e.batch_id]||''">{{mergeNames[e.batch_id]||''}}</span></td>
           <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
           <td class="mono"><b>{{e.score}}</b></td>
-          <td class="ell" :title="e.ruleName">{{e.ruleName}}</td>
+          <td class="rulecell" :title="e.ruleName">{{e.ruleName}}</td>
           <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort"><span class="srcdst"><span class="src">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub fs-xs">:{{e.srcPort}}</span></template></span><span class="dst">→ <b>{{e.destIp}}</b><template v-if="e.destPort"><span class="sub fs-xs">:{{e.destPort}}</span></template></span></span></td>
           <td>{{e.hitCount}}</td>
           <td :title="verdictText(e)+(llmTag(e)?' · '+llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="vstack"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></span></td>
@@ -1214,6 +1231,11 @@ button.prefill:hover{color:var(--prefill-ink)}
 
 <!-- ============ 攻击链 ============ -->
 <section v-if="tab==='chains'">
+  <div class="subtabs">
+    <a :class="{on:chainMode==='src'}" @click="setChainMode('src')">按源链路</a>
+    <a :class="{on:chainMode==='corr'}" @click="setChainMode('corr')">同源关联<span class="n" v-if="corrGroups.length">{{corrGroups.length}}</span></a>
+  </div>
+  <template v-if="chainMode==='src'">
   <div class="row" style="align-items:flex-start">
     <div class="card" style="width:430px;flex:none">
       <h3>攻击链列表 <span class="sub">按源 IP 前缀分组折叠 · 组内按事件数降序</span></h3>
@@ -1266,6 +1288,36 @@ button.prefill:hover{color:var(--prefill-ink)}
       <h3>攻击链时间轴 <span class="sub" v-if="chainSel">{{chainSel.srcIp}} · 按事件实际阶段分布着色（侦察=蓝 利用=橙 驻留=紫 C2=红 影响=深红 观察=灰）· 仅显示链内出现的阶段行 · 时间标签 HH:mm 自动稀疏</span></h3>
       <div ref="chChain" style="width:100%;height:620px"></div>
     </div>
+  </div>
+  </template>
+  <div class="card" v-else>
+    <h3>同源关联组 <span class="sub">六维度聚合同源行为（同C段/手法组合/载荷指纹/目标重叠/序列一致/时间突发）· 并列视图，不并入「按源链路」统计口径 · 阈值见后端 CORR_CFG 可调</span></h3>
+    <div class="corr-list" v-if="corrGroups.length">
+      <div v-for="g in corrGroups" :key="g.group_id" class="corr-card" :class="{hi:g.confidence==='high'}">
+        <div class="corr-head">
+          <span class="corr-pill" :class="g.confidence==='high'?'hi':'mid'">{{g.confidence==='high'?'高置信':'疑似关联'}}</span>
+          <span class="basis-tag" v-for="b in g.basis" :key="b">{{corrBasis[b]||b}}</span>
+          <span class="sub mono" style="margin-left:auto">{{g.window.start}} ~ {{g.window.end}}</span>
+        </div>
+        <div class="corr-anchor">
+          <span class="sub">主源</span>
+          <a class="mono corr-ip" href="javascript:void(0)" :title="'按源过滤跳转事件看板：'+g.anchor.src_ip" @click="jumpToSrc(g.anchor.src_ip)">{{g.anchor.src_ip}}</a>
+          <span class="tag plain">{{g.anchor.event_count}} 事件</span>
+          <span class="sub">{{g.members.length}} 成员</span>
+        </div>
+        <div class="corr-members">
+          <template v-for="m in (corrOpen[g.group_id]?g.members:g.members.slice(0,3))" :key="m.src_ip">
+            <a class="corr-ip" href="javascript:void(0)" :title="m.src_ip+' · '+m.event_count+' 事件 · 共享规则 '+(m.shared_rules||[]).length+' 条 · 点击按源过滤跳转事件看板'" @click="jumpToSrc(m.src_ip)">{{m.src_ip}}<span class="sub"> ×{{m.event_count}}</span></a>
+          </template>
+          <a v-if="g.members.length>3&&!corrOpen[g.group_id]" href="javascript:void(0)" class="clickable" style="color:var(--brand);white-space:nowrap" @click="corrOpen[g.group_id]=true">展开全部 {{g.members.length}} 个</a>
+          <a v-else-if="g.members.length>3" href="javascript:void(0)" class="clickable" style="color:var(--brand);white-space:nowrap" @click="corrOpen[g.group_id]=false">收起</a>
+        </div>
+        <div class="corr-summary">{{g.summary}}</div>
+      </div>
+    </div>
+    <div v-else-if="corrLoading" class="empty"><p>同源关联计算中…</p></div>
+    <div v-else class="empty"><div class="big">🧩</div><p>本批次未聚出同源关联组</p>
+      <p class="sub">六维度（同C段/手法组合/载荷指纹/目标重叠/序列一致/时间突发）阈值收于后端 CORR_CFG；事件分散或阈值偏严时可能无组</p></div>
   </div>
 </section>
 
@@ -2948,8 +3000,35 @@ setup(){
       /* 默认全部折叠，仅点击组头或搜索过滤时展开 */
       Object.keys(chainOpen).forEach(k=>delete chainOpen[k]);
       chainAll.value=false;
+      /* v1.7 同源关联：换批次后失效缓存；当前正停在关联子视图则立即重拉 */
+      corrLoaded=false; corrGroups.value=[];
+      Object.keys(corrOpen).forEach(k=>delete corrOpen[k]);
+      if(chainMode.value==='corr')loadCorrelation();
       await nextTick(); renderChainChart();
     }catch(e){toast(e.message,'err');}}
+  /* ---------- v1.7 攻击链·同源关联子视图（并列视图，不并入按源链路统计口径） ---------- */
+  const chainMode=ref('src');
+  const corrGroups=ref([]); const corrLoading=ref(false);
+  const corrOpen=reactive({}); let corrLoaded=false;
+  const corrBasis={c_segment:'同C段',rule_combo:'手法组合',payload_fp:'载荷指纹',
+                   target_overlap:'目标重叠',stage_seq:'序列一致',burst:'时间突发'};
+  async function loadCorrelation(){
+    if(!batchId.value||corrLoading.value)return;
+    corrLoading.value=true;
+    try{
+      const d=await api('/chains/correlation?batch_id='+batchId.value);
+      corrGroups.value=d.groups||[];
+      corrLoaded=true;
+    }catch(e){toast('同源关联加载失败：'+e.message,'err');}
+    corrLoading.value=false;}
+  function setChainMode(m){
+    chainMode.value=m;
+    if(m==='corr'&&!corrLoaded)loadCorrelation();}
+  /* 成员 IP 点击 → 复用事件看板按源过滤（evFilter.q 全局搜索框同口径） */
+  function jumpToSrc(ip){
+    if(!ip)return;
+    evFilter.q=ip; evFilter.time_from=''; evFilter.time_to='';
+    go('events');}
   function selectChain(c){chainSel.value=c;renderChainChart();}
   function renderChainChart(){
     const c=chainSel.value; const el=chChain.value; if(!c||!el)return;
@@ -3171,6 +3250,7 @@ setup(){
     drawerShow,drawerSel,drawerStack,drawerBusy,drawerTab,drawerBack,drawerClose,drawerJudge,openDrawerById,drawerBox,
     STAGE_COLORS,chains,chainSel,selectChain,chChain,chainsFiltered,chainsThirdCount,chainHideThird,
     chainTgtOpen,tgtShown,
+    chainMode,setChainMode,corrGroups,corrBasis,corrOpen,corrLoading,loadCorrelation,jumpToSrc,
     toasts};
 }
 });
