@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 from . import db, engine, iocs, llm, llm_gate, prompts
+from .core import triage as core_triage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
@@ -634,6 +635,7 @@ async def import_preview(file: UploadFile = File(...)):
     hit = best_tpl is not None and best_score >= 0.6
     return {"encoding": enc, "columns": header, "sample_rows": sample,
             "row_count_est": row_count_est, "suggested_map": suggested,
+            "detected_profile": core_triage.detect_header(header),
             "matched_template_id": best_tpl["id"] if hit else None,
             "matched_template_name": best_tpl["name"] if hit else None,
             "match_score": round(best_score, 4),
@@ -828,6 +830,17 @@ async def create_batch(files: List[UploadFile] = File(...), name: str = Form("")
                        mapping_json: str = Form(""), template_id: int = Form(0)):
     if not files:
         raise HTTPException(400, "未选择文件。下一步：导入中心至少选择 1 个告警导出文件")
+    # 格式预检：读第一个文件表头探测导入 profile（idc / tda / None）。
+    # 不识别且未给显式映射/模板 → 响亮报错列出表头，绝不静默猜列（批次 8 全 P2 事故的根因防线）
+    head = await files[0].read(65536)
+    await files[0].seek(0)
+    header = core_triage.peek_header_bytes(head)
+    profile = core_triage.detect_header(header)
+    if profile is None and not template_id and not mapping_json:
+        raise HTTPException(400, "无法识别导出格式：表头既不含「生成时间+威胁等级」（山西移动IDC）"
+                                 "也不含「来源IP+原始事件」（信桅TDA）特征列，且未指定模板/手动映射。"
+                                 "识别到的表头：%s。下一步：在导入向导手动映射列，或先创建模板再导入"
+                                 % " | ".join(header[:30]))
     mapping = None
     if mapping_json:
         try:

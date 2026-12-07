@@ -17,6 +17,7 @@
 import argparse
 import csv
 import datetime as dt
+import io
 import ipaddress
 import json
 import os
@@ -24,6 +25,191 @@ import sys
 
 STD_FIELDS = ["time", "srcIp", "srcPort", "destIp", "destPort",
               "protocol", "appProtocol", "ruleId", "ruleName", "severity", "payload"]
+
+
+# ---------------- 导入格式 profile 适配层 ----------------
+# 山西移动 IDC 导出（2026-08 起 25 列 GBK；批次 6 为 18 列变体，同一签名）：
+#   特征签名 = 表头同时含「生成时间」「威胁等级」→ idc profile
+#   既有信桅 TDA 签名 = 表头同时含「来源IP」「原始事件」→ tda（既有 schema_map 路径）
+#   两者都不含 → None，调用方（导入入口）必须报错列出表头，绝不静默猜。
+IDC_HEADER_KEYS = ("生成时间", "威胁等级")
+TDA_HEADER_KEYS = ("来源IP", "原始事件")
+
+# 值字典：威胁等级词 → 标准 severity（1=高 / 2=中 / 3=低）。
+# ★ 业务口径可调：如需把「一般」降为 3，只改这里，不动代码。
+IDC_SEV_MAP = {"重大": "1", "较大": "2", "一般": "2", "轻微": "3"}
+IDC_SEV_DEFAULT = "2"  # 未命中词/缺值时的兜底等级（默认+行级标记，绝不透传原词）
+
+# 列映射：源列 → 标准字段。未列出的列归入证据列或忽略列，不做隐式映射。
+IDC_COLUMN_MAP = {
+    "生成时间": "time",
+    "威胁等级": "severity",
+    "事件名称": "ruleName",
+    "事件类型": "ruleId",
+    "源IP": "srcIp",
+    "源端口": "srcPort",
+    "目的IP": "destIp",
+    "目的端口": "destPort",
+    "发生次数": "hitCount",
+    "载荷": "payload",
+}
+# 证据列：原文保留在 _srcLine → alerts.raw → events.raw → AI 研判上下文（E1..En 证据）
+IDC_EVIDENCE_COLS = ("请求体", "响应体", "响应码", "攻击结果", "设备来源", "设备动作", "置信度")
+# 忽略列（显式列出，防静默猜列；结束时间与 AI 元数据列不参与研判）
+IDC_IGNORED_COLS = ("结束时间", "AI评分", "AI分诊", "AI降噪结果", "AI分析要点",
+                    "源地域", "目的地域")
+
+_IDC_TIME_FORMATS = ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
+                     "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M")
+
+
+def detect_header(header):
+    """表头 → 导入格式 profile："idc" / "tda" / None（None = 不识别）"""
+    hset = {str(h).strip() for h in header}
+    if set(IDC_HEADER_KEYS) <= hset:
+        return "idc"
+    if set(TDA_HEADER_KEYS) <= hset:
+        return "tda"
+    return None
+
+
+def peek_header_bytes(data):
+    """从文件头字节块解析 CSV 表头（导入入口预检用；utf-8-sig 失败自动试 GBK）"""
+    text = None
+    for enc in ("utf-8-sig", "gbk", "gb18030", "latin1"):
+        try:
+            text = data.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        text = data.decode("utf-8", "replace")
+    try:
+        row = next(csv.reader(io.StringIO(text)))
+    except StopIteration:
+        return []
+    return [h.strip() for h in row]
+
+
+def detect_profile(path):
+    """读文件头（首 64KB）探测导入格式 profile"""
+    with open(path, "rb") as f:
+        head = f.read(65536)
+    return detect_header(peek_header_bytes(head))
+
+
+def _read_csv_dicts(path):
+    """CSV → (表头, 行字典列表)；utf-8-sig 失败自动试 GBK/gb18030；支持引号内换行"""
+    raw = open(path, "rb").read()
+    text = None
+    for enc in ("utf-8-sig", "gbk", "gb18030", "latin1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        raise ValueError("无法识别文件编码（utf-8/gbk/gb18030/latin1 均失败）")
+    rdr = csv.reader(io.StringIO(text))
+    header = [h.strip() for h in next(rdr)]
+    seen, fixed = {}, []
+    for h in header:
+        n = seen.get(h, 0)
+        fixed.append(h if n == 0 else "%s#%d" % (h, n + 1))
+        seen[h] = n + 1
+    rows = []
+    for r in rdr:
+        rows.append(dict(zip(fixed, r)))
+    return fixed, rows
+
+
+def _is_empty_row(values):
+    """纯逗号/全空记录行（上游导出缺陷，批次 8 实测 93,317 行）。
+    兼容 DictReader 的 restkey 形态（超长行多余字段挂在 list/None 下）。"""
+    for v in values:
+        if v is None:
+            continue
+        if isinstance(v, (list, tuple)):
+            if any(str(x).strip() for x in v):
+                return False
+        elif str(v).strip():
+            return False
+    return True
+
+
+def _idc_clean_ip(v):
+    """源/目的IP 清洗：剥括号标注「10.188.85.9(未知_viz)」「36.136.121.60(高新IDC(腾讯)_fck)」
+    与地域后缀「…82f6 China」。IP 本身不含空格/括号，取首个分隔符前即纯 IP。"""
+    s = str(v or "").strip()
+    for sep in ("(", "（", " "):
+        i = s.find(sep)
+        if i > 0:
+            s = s[:i]
+    return s.strip()
+
+
+def _idc_clean_port(v):
+    """端口清洗：剥 CSV 前导引号伪迹「'15357」与空白"""
+    return str(v or "").strip().lstrip("'").strip()
+
+
+def _idc_norm_time(v):
+    """「2026/7/31 18:59」（斜杠、缺秒补 :00）/「2026-11-27 00:18:47」→ YYYY-MM-DD HH:MM:SS"""
+    s = str(v or "").strip()
+    for f in _IDC_TIME_FORMATS:
+        try:
+            return dt.datetime.strptime(s, f).strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+    return ""
+
+
+def convert_idc_row(row):
+    """IDC 行 → 标准事件 dict + 行级标记 flags（fallback 纪律：默认值+标记+汇总，绝不静默）"""
+    flags = []
+    t = _idc_norm_time(row.get("生成时间", ""))
+    if not t:
+        flags.append("time_parse_failed")
+    sev_raw = str(row.get("威胁等级", "") or "").strip()
+    sev = IDC_SEV_MAP.get(sev_raw, "")
+    if not sev:
+        sev = IDC_SEV_DEFAULT
+        flags.append("severity_unmapped:%s" % (sev_raw or "空值"))
+    name = str(row.get("事件名称", "") or "").strip()
+    rid = str(row.get("规则ID", "") or "").strip()
+    rule_name = "%s [ID:%s]" % (name, rid) if rid else name  # 规则ID 并入 ruleName 尾部
+    ev = {
+        "time": t,
+        "severity": sev,
+        "ruleName": rule_name,
+        "ruleId": str(row.get("事件类型", "") or "").strip(),
+        "srcIp": _idc_clean_ip(row.get("源IP", "")),
+        "destIp": _idc_clean_ip(row.get("目的IP", "")),
+        "srcPort": _idc_clean_port(row.get("源端口", "")),
+        "destPort": _idc_clean_port(row.get("目的端口", "")),
+        "protocol": "tcp",
+        "appProtocol": "",
+        # 18 列变体（批次 6）无「载荷」列 → 用「请求体」兜底作 payload 证据
+        "payload": str(row.get("载荷", "") or "").strip()
+                   or str(row.get("请求体", "") or "").strip(),
+    }
+    try:
+        ev["hitCount"] = int(float(str(row.get("发生次数", "") or "").strip() or 1))
+    except (TypeError, ValueError):
+        ev["hitCount"] = 1
+        flags.append("hitcount_invalid")
+    if not ev["srcIp"]:
+        flags.append("srcIp_empty")
+    if not ev["destIp"]:
+        flags.append("destIp_empty")
+    # 全部原始列（含证据列：请求体/响应体/响应码/攻击结果/设备来源/设备动作/置信度）
+    # 原文随 _srcLine 进 alerts.raw → events.raw → AI 研判上下文证据链
+    src = dict(row)
+    if flags:
+        src["_idc_flags"] = flags
+    ev["_srcLine"] = json.dumps(src, ensure_ascii=False)
+    ev["_flags"] = flags
+    return ev, flags
 
 
 def load_cfg(cfg_dir):
@@ -89,9 +275,31 @@ def read_ndjson(path):
 # ---------------- L0 normalize ----------------
 
 def cmd_normalize(args, cfg):
-    smap = cfg["schema_map"]["fields"]
     out = []
+    profile = detect_profile(args.input)
+    if profile == "idc":
+        # 山西移动 IDC 适配：列映射/值字典/清洗全在 profile 内完成，绕过 schema_map
+        _, rows = _read_csv_dicts(args.input)
+        skipped_empty, warn = 0, {}
+        for row in rows:
+            if _is_empty_row(row.values()):
+                skipped_empty += 1  # 纯逗号空行不入库、不占 n_raw
+                continue
+            ev, flags = convert_idc_row(row)
+            for f in flags:
+                k = f.split(":", 1)[0]
+                warn[k] = warn.get(k, 0) + 1
+            out.append(ev)
+        extra = (" | 行级标记: %s" % json.dumps(warn, ensure_ascii=False)) if warn else ""
+        print("normalize[profile=idc]: 有效行 %d（空行跳过 %d）%s"
+              % (len(out), skipped_empty, extra))
+        write_ndjson(args.output, out)
+        print("normalize: %d events -> %s" % (len(out), args.output))
+        return len(out)
+    smap = cfg["schema_map"]["fields"]
     for row in read_events(args.input):
+        if _is_empty_row(row.values()):
+            continue  # 纯逗号/全空行不入库、不占 n_raw（TDA 路径同样过滤）
         ev = {}
         for std, spec in smap.items():
             src = row.get(spec.get("source", std))
