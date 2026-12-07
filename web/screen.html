@@ -12,43 +12,46 @@
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script> -->
 <style>
+/* ============ 极光青·大屏舞台令牌（1920×1080 固定舞台，独立于主题） ============ */
 :root{
-  --bg:#0B1220; --bg2:#0F1830; --panel:#111C33; --panel2:#15223D;
-  --line:#1E2C4A; --ink:#D6E2F5; --sub:#7E93B8; --dim:#55688C;
-  /* ---- 严重度令牌（暗底适配变体，与 index.html :root 主令牌一一对应） ----
-     主应用浅色令牌            大屏暗色变体（暗底提亮一档保证对比度 ≥4.5:1）
-     --p0:#A32D2D  深红    →  --p0:#E5484D
-     --p1:#854F0B  深橙棕  →  --p1:#E8913A
-     --p2:#3B6D11  深绿    →  --p2:#2AB3A6
-     语义不变：P0=高危红 / P1=中危橙 / P2=低危绿；改主令牌语义时须同步此处映射。 */
-  --p0:#E5484D; --p1:#E8913A; --p2:#2AB3A6; --blue:#4C8DFF; --gray:#64748B;
-  --warn:#F5C542;
-  /* ---- 文字/底色辅助令牌（JS ECharts 运行时读取，见脚本头部 INK 映射） ---- */
-  --ink-hi:#BFD8FF;   /* 高亮文字（时钟/图例/Top 轴标签） */
-  --heat0:#15224A;    /* 热力渐变起点暗底色（中性，非严重度） */
-  /* ---- 表面/装饰令牌（CSS 与 JS INK 共用；改色只动此处） ---- */
-  --page-bg:#060B16;               /* 舞台外底色 */
-  --glow:#14224A; --glow-edge:#070D1A;   /* 背景径向光晕两端 */
-  --grad-a:#8FC1FF;                /* 标题渐变起点（→ --blue → --p2） */
-  --warn-soft:rgba(245,197,66,.14);/* 断线黄条底（--warn 低透明度） */
-  --bn-grad-a:#16244A; --bn-grad-b:#101A32;  /* 翻牌卡渐变 */
-  --line-soft:rgba(30,44,74,.5);   /* 播报行分隔线（--line 低透明度） */
+  --bg:#0A0D12; --bg2:#0E131A; --panel:#0E131A; --panel2:#121820;
+  --line:#1E2732; --ink:#E3EAF2; --sub:#9BAAB8; --dim:#6E7D8C;
+  /* 严重度（大屏舞台语义）：P0=高危红 / P1=中危琥珀 / P2=低危绿 */
+  --p0:#FF7B72; --p1:#F3B354; --p2:#6BD68C; --blue:#2EE6C5; --gray:#64748B;
+  --warn:#F3C96B;
+  /* 品牌/强调（极光青固定层） */
+  --brand-top:#0A0C10;--brand-top-2:#141A22;--brand-ink:#EAF0F6;--brand-sub:#8E9CAB;
+  --accent:#2EE6C5;--accent-soft:rgba(46,230,197,.12);--accent-line:rgba(46,230,197,.28);
+  /* 文字/底色辅助令牌（JS ECharts 运行时读取，见脚本头部 INK 映射） */
+  --ink-hi:#E3EAF2;   /* 高亮文字（时钟/图例/Top 轴标签） */
+  --heat0:#1A222C;    /* 热力渐变起点暗底色（中性，非严重度） */
+  /* 表面/装饰令牌 */
+  --page-bg:#05070A;               /* 舞台外底色 */
+  --glow:#141C26; --glow-edge:#06080B;   /* 背景径向光晕两端 */
+  --warn-soft:rgba(243,201,107,.14);/* 断线黄条底 */
+  --bn-grad-a:#121820; --bn-grad-b:#0E131A;  /* 翻牌卡渐变 */
+  --line-soft:rgba(30,39,50,.6);   /* 播报行分隔线（--line 低透明度） */
+  /* 降噪筛仪表井（筛芯渲染器读取） */
+  --core-bg:#05090E;--core-bg-2:#0C1A28;--core-line:#5D84A8;--core-accent:var(--accent);
+  --core-noise:#93AEC9;--core-ice:#E6F6FF;--core-reject:#687D92;
+  --core-p0:#FF7B72;--core-p1:#F3B354;--core-p2:#6BD68C;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%;overflow:hidden;background:var(--page-bg)}
 body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 [v-cloak]{display:none}
 #stage{width:1920px;height:1080px;position:absolute;left:0;top:0;transform-origin:0 0;
-  background:radial-gradient(1200px 700px at 50% -10%, var(--glow) 0%, var(--bg) 55%, var(--glow-edge) 100%);
-  display:grid;grid-template-rows:72px 1fr 240px;gap:14px;padding:14px 20px}
+  background:radial-gradient(1500px 820px at 50% -18%, var(--glow) 0%, var(--bg) 56%, var(--glow-edge) 100%);
+  display:grid;grid-template-rows:74px 1fr 232px;gap:14px;padding:16px 22px 18px}
 /* ---- 顶栏 ---- */
-.hd{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 8px 10px}
+.hd{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 8px 10px;position:relative}
+/* 左上角强调渐变细线（demo .shd::after 同语义） */
+.hd::after{content:'';position:absolute;left:0;bottom:-1px;width:220px;height:1px;background:linear-gradient(90deg,var(--accent),transparent)}
 .hd .ttl{display:flex;align-items:center;gap:18px}
-.hd h1{font-size:34px;font-weight:700;letter-spacing:6px;
-  background:linear-gradient(90deg,var(--grad-a),var(--blue) 40%,var(--p2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hd h1{font-size:28px;font-weight:600;letter-spacing:.14em;color:var(--ink)}
 .hd .badge{font-size:20px;color:var(--sub);border:1px solid var(--line);border-radius:6px;padding:2px 14px}
 .hd .clock{text-align:right}
-.hd .clock .t{font-size:38px;font-weight:700;font-family:Consolas,monospace;color:var(--ink-hi)}
+.hd .clock .t{font-size:34px;font-weight:600;font-family:Consolas,monospace;color:var(--ink-hi);font-variant-numeric:tabular-nums}
 .hd .clock .d{font-size:18px;color:var(--sub)}
 /* ---- 断线黄条 ---- */
 .offline{position:fixed;top:86px;left:50%;transform:translateX(-50%);z-index:50;
@@ -61,9 +64,11 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 .col{display:flex;flex-direction:column;gap:14px;min-height:0}
 .panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
   border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;min-height:0;position:relative;overflow:hidden}
+/* 面板角标括号（左上/右下，强调色，装饰不发光） */
+.panel::before{content:'';position:absolute;left:6px;top:6px;width:9px;height:9px;border-left:1px solid var(--accent);border-top:1px solid var(--accent);opacity:.55}
+.panel::after{content:'';position:absolute;right:6px;bottom:6px;width:9px;height:9px;border-right:1px solid var(--accent);border-bottom:1px solid var(--accent);opacity:.55}
 .panel h4{font-size:21px;font-weight:600;color:var(--ink-hi);padding-left:12px;position:relative;margin-bottom:4px;flex:none}
-.panel h4::before{content:'';position:absolute;left:0;top:5px;width:5px;height:18px;background:var(--blue);border-radius:2px}
-.panel h4::after{content:'';position:absolute;left:0;bottom:2px;width:5px;height:18px;background:var(--p2);border-radius:2px}
+.panel h4::before{content:'';position:absolute;left:0;top:5px;width:3px;height:15px;background:var(--accent);border-radius:2px}
 .panel h4 small{font-size:16px;color:var(--dim);font-weight:400;margin-left:10px}
 .chart{flex:1;min-height:0}
 /* ---- 翻牌大数字 ---- */
@@ -99,8 +104,19 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
 .airow .lb{font-size:14px;color:var(--sub);white-space:nowrap}
 .airow .nm{font-size:30px;font-weight:800;font-family:Consolas,monospace;line-height:1.15}
 .tag{display:inline-block;padding:1px 10px;border-radius:10px;font-size:16px;font-weight:600;color:#fff}
-/* ---- P7：降噪筛面板（品牌筛母题动效，与 index.html 事件看板侧栏共用 sieve-funnel.js） ---- */
+/* ---- P7：降噪筛面板（与 index.html 共用 sieve-funnel.js v3 透视筛芯；大屏含层卡片行） ---- */
 .sieve-cv{display:block;width:100%;flex:1;min-height:0}
+/* 大屏层卡片：与看板同规格收窄（高度 96px，紧凑字号），中心由渲染器 onLayout 对齐筛网 */
+.sgate-row{position:relative;height:96px;margin:0 1px 10px;flex:none}
+.sgate{position:absolute;top:0;bottom:0;transform:translateX(-50%);width:calc(19% - 10px);min-width:150px;
+  display:flex;flex-direction:column;gap:3px;padding:7px 10px 8px;text-align:left;cursor:pointer;font:inherit;
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--ink)}
+.sgate .g-idx{font:600 10px/1 Consolas,monospace;color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:4px;padding:2px 4px;font-style:normal}
+.sgate .g-top{display:flex;align-items:center;gap:6px}
+.sgate .g-name{font-size:14px;font-weight:600;white-space:nowrap}
+.sgate .g-delta{margin-left:auto;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.sgate .g-note{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
+.sgate:hover,.sgate:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);outline:none}
 .sieve-caps{display:flex;gap:10px;justify-content:center;flex:none;padding-top:6px}
 .sieve-caps .cap{font-size:16px;font-weight:600;font-family:Consolas,monospace;border:1px solid;border-radius:12px;padding:1px 14px}
 /* ---- 动效守卫：偏好减少动态时停止播报滚动/断线闪烁（静态替代：首屏列表直接可见），翻牌即时到位 ---- */
@@ -133,9 +149,10 @@ body{font:20px/1.4 "Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
   <div class="main">
     <!-- 左列 -->
     <div class="col">
-      <!-- P7：降噪筛升级为动效漏斗面板（原 ECharts 降噪漏斗同数据口径，高度 210→318 容纳四道闸门） -->
-      <div class="panel" style="flex:none;height:318px">
+      <!-- P7：降噪筛升级为透视筛芯面板（层卡片中心与筛网中心由渲染器 onLayout 对齐） -->
+      <div class="panel" style="flex:none;height:440px">
         <h4>降噪筛 · 实时流水线<small>聚合 → 白名单 → 攻击链 → AI 研判</small></h4>
+        <div class="sgate-row" id="screenGates" aria-hidden="true"></div>
         <canvas id="sieveCanvas" class="sieve-cv" aria-hidden="true"></canvas>
         <div class="sieve-caps">
           <span class="cap" style="color:var(--p0);border-color:var(--p0)">P0 {{fmtNum(sieveCaps.p0)}}</span>
@@ -237,12 +254,10 @@ createApp({
 setup(){
   /* ---- URL 参数 ---- */
   const q=new URLSearchParams(location.search);
-  /* ---- 尺寸自适应 1920×1080 基准 ----
+  /* ---- 尺寸自适应 1920×1080 基准（等比缩放居中，?fit=fill 可切回铺满） ----
      根因修复：#stage 的 transform-origin 是 0 0，此前用 translate(-50%,-50%) 居中，
-     缩放≠1 时舞台整体向右下偏移 → 右下角留白。现改为左上角锚定 + 像素偏移居中。
-     默认 fill：X/Y 独立缩放铺满屏幕，无任何留白；
-     URL 加 ?fit=contain 切回等比缩放（居中留黑边，画面不变形）。 */
-  const fitMode=q.get('fit')||'fill';
+     缩放≠1 时舞台整体向右下偏移 → 右下角留白。现改为左上角锚定 + 像素偏移居中。 */
+  const fitMode=q.get('fit')||'contain';
   const sx=ref(1),sy=ref(1);
   const stageStyle=computed(()=>({
     left:'0',top:'0',
@@ -278,18 +293,56 @@ setup(){
   const fmtBig=n=>{n=n||0;return n>=10000?((n/10000).toFixed(1).replace(/\.0$/,'')+'万'):n.toLocaleString('en-US');};
   const fmtC=n=>n>=10000?((n/10000).toFixed(1)+'万'):String(n);
   let charts={};
-  /* ---- P7：降噪筛漏斗（与 index.html 事件看板侧栏共用 sieve-funnel.js；暗色令牌来自本页 :root） ---- */
+  /* ---- P7：降噪筛漏斗（与 index.html 共用 sieve-funnel.js v3；暗色令牌来自本页 :root --core-*） ---- */
   const sieveCaps=reactive({p0:0,p1:0,p2:0});
-  let sieve=null;
+  let sieve=null, screenGatesBuilt=false;
+  /* 大屏层卡片（静态 4 张，数字随 /api/screen 刷新） */
+  function buildScreenGates(){
+    const row=document.getElementById('screenGates');
+    if(!row||screenGatesBuilt)return;
+    const defs=[
+      {id:'L1',name:'聚合去重',key:'dedup',pre:'−',dl:'滤除'},
+      {id:'L2',name:'白名单',key:'autoFp',pre:'−',dl:'滤除'},
+      {id:'L3',name:'攻击链拼装',key:'queue',pre:'',dl:'通过'},
+      {id:'L4',name:'AI 研判',key:'review',pre:'',dl:'待复核'}
+    ];
+    row.innerHTML=defs.map(g=>
+      '<div class="sgate" data-gate="'+g.key+'" data-dl="'+g.dl+'" data-pre="'+g.pre+'">'+
+      '<span class="g-top"><i class="g-idx">'+g.id+'</i><b class="g-name">'+g.name+'</b>'+
+      '<span class="g-delta">'+g.pre+'<span>0</span></span></span>'+
+      '<span class="g-note"><span class="gn-nums"></span><span class="gn-surv">—</span></span></div>').join('');
+    screenGatesBuilt=true;
+  }
+  function updateScreenGates(s,ai){
+    const row=document.getElementById('screenGates');
+    if(!row)return;
+    const nRaw=s.n_raw||0,nEvents=s.n_events||0,dedup=s.dedup_total||0,autoFp=ai.auto_fp||0;
+    const queue=Math.max(0,nEvents-autoFp);
+    const review=(ai.ai_threat_pending||0)+(ai.human_pending||0);
+    const vals={dedup,autoFp,queue,review},inps={dedup:nRaw,autoFp:nEvents,queue,review:queue};
+    row.querySelectorAll('.sgate').forEach(el=>{
+      const k=el.getAttribute('data-gate'),pre=el.getAttribute('data-pre'),dl=el.getAttribute('data-dl');
+      const v=vals[k]||0,inp=inps[k]||0;
+      el.querySelector('.g-delta span').textContent=(v).toLocaleString('en-US');
+      const pct=inp>0?Math.min(100,v/inp*100):100;
+      el.querySelector('.gn-nums').textContent=dl+' '+v.toLocaleString('en-US')+' / 入 '+inp.toLocaleString('en-US');
+      el.querySelector('.gn-surv').textContent='幸存 '+pct.toFixed(1)+'%';
+    });
+  }
   function updateSieve(d){
     const s=d.summary||{},ai=d.ai_effect||{};
     const p2=Math.max(0,(s.n_events||0)-(s.p0||0)-(s.p1||0)); /* 大屏无 by_priority，P2 由聚合事件口径精确导出 */
     sieveCaps.p0=s.p0||0;sieveCaps.p1=s.p1||0;sieveCaps.p2=p2;
+    buildScreenGates();
+    updateScreenGates(s,ai);
     if(!sieve){
       const cvEl=document.getElementById('sieveCanvas');
       if(cvEl&&globalThis.initSieve){
-        sieve=initSieve(cvEl,{palette:{bg:cv('--panel2'),line:cv('--line'),ink:cv('--ink'),sub:cv('--sub'),
-          accent:cv('--blue'),p0:cv('--p0'),p1:cv('--p1'),p2:cv('--p2')}});
+        sieve=initSieve(cvEl,{onLayout:function(xs){
+          /* 大屏层卡片中心 = 筛网中心（xs 为画布未缩放布局像素） */
+          const row=document.getElementById('screenGates');
+          if(row)row.querySelectorAll('.sgate').forEach(function(b,i){if(xs[i]!=null)b.style.left=xs[i]+'px';});
+        }});
       }
     }
     if(sieve)sieve.update({nRaw:s.n_raw||0,nEvents:s.n_events||0,dedup:s.dedup_total||0,
