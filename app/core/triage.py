@@ -202,12 +202,19 @@ def convert_idc_row(row):
         flags.append("srcIp_empty")
     if not ev["destIp"]:
         flags.append("destIp_empty")
-    # 全部原始列（含证据列：请求体/响应体/响应码/攻击结果/设备来源/设备动作/置信度）
-    # 原文随 _srcLine 进 alerts.raw → events.raw → AI 研判上下文证据链
-    src = dict(row)
+    # 全部原始列保留进 _srcLine → alerts.raw → events.raw → AI 研判上下文。
+    # 证据列前置排序：卡片证据按预算截断时，请求体/响应码/置信度等关键判据不被截掉
+    ordered = {}
+    for k in ("载荷", "请求体", "响应体", "响应码", "攻击结果",
+              "设备来源", "设备动作", "置信度"):
+        if k in row:
+            ordered[k] = row[k]
+    for k, v in row.items():
+        if k not in ordered:
+            ordered[k] = v
     if flags:
-        src["_idc_flags"] = flags
-    ev["_srcLine"] = json.dumps(src, ensure_ascii=False)
+        ordered["_idc_flags"] = flags
+    ev["_srcLine"] = json.dumps(ordered, ensure_ascii=False)
     ev["_flags"] = flags
     return ev, flags
 
