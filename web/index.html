@@ -374,6 +374,19 @@ button.prefill:hover{color:var(--prefill-ink)}
 .g-bar{height:4px;border-radius:2px;background:var(--track);overflow:hidden}
 .g-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--brand),var(--accent))}
 .g-note{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--sub);font-variant-numeric:tabular-nums}
+/* 层名称问号 + 原理悬浮卡：hover / 键盘聚焦显示，全令牌引用（深浅主题自动跟随） */
+.layer-q{flex:none;display:inline-grid;place-items:center;width:15px;height:15px;padding:0;border-radius:var(--r-round);
+  border:1px solid var(--line-strong);background:transparent;color:var(--sub);
+  font-family:inherit;font-size:var(--fs-11);font-weight:600;line-height:1;
+  cursor:help;transition:color var(--dur-1),border-color var(--dur-1)}
+.layer-q:hover,.layer-q:focus-visible{color:var(--brand);border-color:var(--brand)}
+.layer-tip{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:260px;
+  padding:8px 10px;border:1px solid var(--line-strong);border-radius:var(--r-6);background:var(--card);
+  box-shadow:var(--shadow-float);color:var(--ink);font-size:var(--fs-12);line-height:1.65;font-weight:400;text-align:left;
+  opacity:0;visibility:hidden;pointer-events:none;z-index:30;transition:opacity var(--dur-1) var(--ease)}
+.layer-q:hover + .layer-tip,.layer-q:focus-visible + .layer-tip{opacity:1;visibility:visible}
+/* 右缘卡片（L4）tooltip 改右对齐，防视口溢出 */
+.gate:last-of-type .layer-tip{left:auto;right:0;transform:none}
 .gate:hover,.gate:focus-visible,.gate[aria-pressed="true"]{border-color:var(--brand);box-shadow:0 0 0 3px var(--accent-soft);transform:translateX(-50%) translateY(-1px)}
 .gate:hover::after,.gate:focus-visible::after,.gate[aria-pressed="true"]::after{background:var(--brand)}
 .gate:hover::before,.gate:focus-visible::before,.gate[aria-pressed="true"]::before{border-color:var(--brand);background:var(--brand)}
@@ -769,7 +782,7 @@ button.prefill:hover{color:var(--prefill-ink)}
       <button v-for="(g,i) in sv.gates" :key="g.id" type="button" class="gate" :aria-pressed="'false'"
         :aria-label="'高亮 '+g.id+' '+g.name+' 筛层'"
         @click="pinGate(i)" @mouseenter="hoverGate(i)" @mouseleave="hoverGate(-1)" @focus="hoverGate(i)" @blur="hoverGate(-1)">
-        <span class="g-top"><i class="g-idx">{{g.id}}</i><b class="g-name">{{g.name}}</b><span class="g-delta">{{g.pre}}{{fmt(g.keyNum)}}</span></span>
+        <span class="g-top"><i class="g-idx">{{g.id}}</i><b class="g-name">{{g.name}}</b><span class="layer-q" role="button" tabindex="0" :aria-label="g.id+' '+g.name+'层原理说明'" :aria-describedby="'tip-'+g.id" @click.stop @keydown.enter.stop @keydown.space.stop>?</span><span class="layer-tip" :id="'tip-'+g.id" role="tooltip">{{g.tip}}</span><span class="g-delta">{{g.pre}}{{fmt(g.keyNum)}}</span></span>
         <span class="g-feat">{{g.feat}}</span>
         <span class="g-meter"><span class="g-bar"><i :style="{width:g.barPct+'%'}"></i></span>
           <span class="g-note"><span>{{g.dl}} {{fmt(g.keyNum)}} / 入 {{fmt(g.inp)}}</span><span>幸存 {{g.survPct}}%</span></span></span>
@@ -2093,10 +2106,10 @@ setup(){
     const p0=prioN('P0'),p1=prioN('P1'),p2=prioN('P2');
     const compressPct=nRaw>0?(100*(1-queue/nRaw)).toFixed(1):'0.0';   /* 保留 1 位小数（98.6 不滚成 99） */
     const gates=[
-      {id:'L1',name:'聚合去重',feat:'同源同规则时间窗归并，重复告警合并为事件',inp:nRaw,out:nEvents,pre:'−',keyNum:dedup,dl:'滤除'},
-      {id:'L2',name:'白名单',feat:'AI 高置信误报自动滤除，移出研判队列',inp:nEvents,out:queue,pre:'−',keyNum:autoFp,dl:'滤除'},
-      {id:'L3',name:'攻击链拼装',feat:'跨告警关联成链，分散信号合并为一次攻击',inp:queue,out:queue,pre:'',keyNum:queue,dl:'通过'},
-      {id:'L4',name:'AI 研判',feat:'确证威胁置顶、待人工复核，只留需人工判断的',inp:queue,out:review,pre:'',keyNum:review,dl:'待复核'}
+      {id:'L1',name:'聚合去重',feat:'同源同规则时间窗归并，重复告警合并为事件',tip:'同一攻击源命中同一规则的多条告警在时间窗内归并为一个事件，剔除重复告警噪声，压缩进入后续层的处理量。',inp:nRaw,out:nEvents,pre:'−',keyNum:dedup,dl:'滤除'},
+      {id:'L2',name:'白名单',feat:'AI 高置信误报自动滤除，移出研判队列',tip:'已登记的合法资产与噪声源在评分阶段静默放行，AI 高置信误报（自动判定）直接滤除，幸存事件进入研判队列。',inp:nEvents,out:queue,pre:'−',keyNum:autoFp,dl:'滤除'},
+      {id:'L3',name:'攻击链拼装',feat:'跨告警关联成链，分散信号合并为一次攻击',tip:'将离散事件按攻击源与时间串接，还原完整行为路径并支撑攻击链视图与时间轴；本层只编组不减量，通过数等于入队数。',inp:queue,out:queue,pre:'',keyNum:queue,dl:'通过'},
+      {id:'L4',name:'AI 研判',feat:'确证威胁置顶、待人工复核，只留需人工判断的',tip:'LLM 结合载荷与上下文证据输出判定建议与置信度，确证威胁置顶待复核，其余进入人工研判队列。',inp:queue,out:review,pre:'',keyNum:review,dl:'待复核'}
     ].map(g=>{const pct=Math.min(100,g.inp>0?g.out/g.inp*100:100);
       return {...g,barPct:Math.max(1.5,Math.min(100,pct)),survPct:pct.toFixed(1)};});
     return {nRaw,nEvents,dedup,autoFp,queue,review,p0,p1,p2,compressPct,gates};
