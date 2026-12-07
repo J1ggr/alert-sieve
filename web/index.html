@@ -403,6 +403,43 @@ button.prefill:hover{color:var(--prefill-ink)}
 .sp-details summary::-webkit-details-marker{display:none}
 .sp-details summary::before{content:"";width:0;height:0;border-left:5px solid var(--undone);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform var(--dur-1)}
 .sp-details[open] summary::before{transform:rotate(90deg)}
+/* ---- 极光青·三栏：左入流 264 · 中筛出的事件 · 右研判队列 300 ---- */
+.tri{display:grid;grid-template-columns:264px minmax(0,1fr) 300px;gap:16px;align-items:start}
+.tri .card{margin-bottom:16px}
+.tri .heronum{font-size:var(--fs-34);line-height:1.05;font-weight:var(--num-weight);letter-spacing:-.025em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.tri .kicker{font-size:var(--fs-12);color:var(--sub);margin-top:4px}
+.tri .sep{border:0;border-top:1px solid var(--line);margin:12px 0}
+.flowrows{display:flex;flex-direction:column}
+.flowrows .frow{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 12px;padding:7px 0;font-size:var(--fs-12)}
+.flowrows .frow+.frow{border-top:1px dashed var(--line)}
+.flowrows .frow .n{color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flowrows .frow .v{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
+.flowrows .frow .track{grid-column:1/-1;height:4px;border-radius:2px;background:var(--track);overflow:hidden;margin-top:5px}
+.flowrows .frow .track i{display:block;height:100%;border-radius:2px;background:var(--brand)}
+.qrow{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px;width:100%;padding:7px 8px;border-radius:var(--r-6);
+  border:1px solid transparent;background:transparent;text-align:left;cursor:pointer;font:inherit;color:var(--ink);
+  transition:background var(--dur-1),border-color var(--dur-1)}
+.qrow:hover{background:var(--surface-hover)}
+.qrow[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line)}
+.qrow .tg{display:inline-flex;align-items:center;gap:5px;font:600 10px/1 Consolas,monospace;letter-spacing:.04em;padding:4px 6px;border-radius:var(--r-4);
+  border:1px solid var(--line-strong);background:var(--tag-plain-bg);color:var(--sub)}
+.qrow .tg::before{content:"";width:5px;height:5px;border-radius:var(--r-round);background:currentColor}
+.qrow.s0 .tg{color:var(--p0);background:var(--p0-soft);border-color:var(--p0)}
+.qrow.s1 .tg{color:var(--p1);background:var(--p1-soft);border-color:var(--p1)}
+.qrow.s2 .tg{color:var(--p2);background:var(--p2-soft);border-color:var(--p2)}
+.qrow .lb{font-size:var(--fs-12);color:var(--sub)}
+.qrow .nm{font-size:var(--fs-17);font-weight:var(--num-weight);letter-spacing:var(--num-track);font-variant-numeric:tabular-nums;color:var(--ink)}
+/* 表格增强：粘顶表头 + 行悬浮左侧强调线 + AI 置信微条 + 键盘提示脚注 */
+.events-table thead th{position:sticky;top:56px;z-index:5}
+.events-table tbody tr.rowclick:hover td:first-child{box-shadow:inset 2px 0 0 var(--brand)}
+.srcdst{display:flex;flex-direction:column;line-height:1.45}
+.srcdst .dst b{color:var(--ink);font-weight:500}
+.conf{display:inline-block;width:34px;height:4px;border-radius:2px;background:var(--track);overflow:hidden;vertical-align:middle;margin-left:5px}
+.conf i{display:block;height:100%;background:var(--brand)}
+.tfoot{display:flex;align-items:center;gap:10px;padding:9px 10px;border-top:1px solid var(--line);font-size:var(--fs-11);color:var(--sub)}
+.tfoot .kbd{font:500 10px/1 Consolas,monospace;padding:2px 5px;border:1px solid var(--kbd-line);border-radius:var(--r-4);color:var(--sub);background:var(--kbd-bg)}
+@media (max-width:1240px){.tri{grid-template-columns:1fr 1fr}.tri .card.mid{grid-column:1/-1;grid-row:1}}
+@media (max-width:860px){.tri{grid-template-columns:1fr}}
 /* ---- 动效守卫：偏好减少动态时全部动画/过渡立即到位 ---- */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}
@@ -725,7 +762,20 @@ button.prefill:hover{color:var(--prefill-ink)}
         束流宽度按幸存比例压缩显示，精确数值以层卡片为准；粒子注入速率为演示加速，筛除概率才是真实业务比例。</div>
     </details>
   </div>
-  <div class="card">
+  <div class="tri">
+  <aside class="card" aria-label="入流">
+    <div class="heronum">{{fmt(sv.nRaw)}}</div>
+    <div class="kicker">原始告警 · 批次 #{{batchId||'—'}}</div>
+    <hr class="sep">
+    <div class="flowrows" v-if="(st.top_src||[]).length">
+      <div class="frow" v-for="s in st.top_src.slice(0,8)" :key="s.srcIp">
+        <span class="n mono" :title="s.srcIp">{{s.srcIp}}</span><span class="v">{{fmt(s.n)}}</span>
+        <span class="track"><i :style="{width:topSrcPct(s.n)+'%'}"></i></span>
+      </div>
+    </div>
+    <p class="sub" v-else style="padding:6px 0">暂无攻击源统计</p>
+  </aside>
+  <div class="card mid">
     <div class="ai-sumbar merge" v-if="mergeMode" >
       <b>合并查看</b>
       <span class="mono">{{mergeIds.map(id=>'#'+id+(mergeNames[id]?' '+mergeNames[id]:'')).join(' + ')}}</span>
@@ -762,10 +812,10 @@ button.prefill:hover{color:var(--prefill-ink)}
       </template>
       <button @click="clearEvChecked">取消选择</button>
     </div>
-    <table v-if="events.length" style="table-layout:fixed"><thead><tr>
+    <table v-if="events.length" class="events-table" style="table-layout:fixed"><thead><tr>
       <th style="width:34px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
       <th style="width:34px">详情</th>
-      <th style="width:150px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th style="width:110px">规则</th><th>源 → 目的</th><th style="width:50px">命中</th><th style="width:192px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
+      <th style="width:150px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th style="width:110px">规则</th><th>源 / 目标资产</th><th style="width:50px">命中</th><th style="width:192px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
       <tbody><template v-for="e in events" :key="e.id">
         <tr class="rowclick" @click="openEvent(e)">
           <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
@@ -780,9 +830,9 @@ button.prefill:hover{color:var(--prefill-ink)}
           <td><span class="tag" :class="prioClass(e)">{{e.priority}} {{PRIOS[e.priority]}}</span></td>
           <td class="mono"><b>{{e.score}}</b></td>
           <td class="ell" :title="e.ruleName">{{e.ruleName}}</td>
-          <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub fs-xs">:{{e.srcPort}}</span></template> → {{e.destIp}}<template v-if="e.destPort"><span class="sub fs-xs">:{{e.destPort}}</span></template></td>
+          <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort"><span class="srcdst"><span class="src">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub fs-xs">:{{e.srcPort}}</span></template></span><span class="dst">→ <b>{{e.destIp}}</b><template v-if="e.destPort"><span class="sub fs-xs">:{{e.destPort}}</span></template></span></span></td>
           <td>{{e.hitCount}}</td>
-          <td class="ell" :title="verdictText(e)+(llmTag(e)?' · '+llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':'')">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></td>
+          <td class="ell" :title="verdictText(e)+(llmTag(e)?' · '+llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':'')">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span><span class="conf" v-if="e.llm_confidence!=null" :title="'AI 置信度 '+e.llm_confidence+'%'"><i :style="{width:e.llm_confidence+'%'}"></i></span></template></td>
           <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
         </tr>
         <tr v-if="evExpanded[e.id]" class="expandrow">
@@ -821,6 +871,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           </td>
         </tr>
       </template></tbody></table>
+    <div class="tfoot" v-if="events.length"><span class="kbd">▸</span> 展开载荷（Enter/空格）<span class="kbd">Esc</span> 关闭详情抽屉<span style="margin-left:auto">显示 <b>{{events.length}}</b> / {{fmt(evTotal)}} 条</span></div>
     <div class="filterbar mt10" v-if="events.length && evTotal>evPageSize">
       <button :disabled="evPage<=1" @click="evGo(evPage-1)">← 上一页</button>
       <span>第 <b class="mono">{{evPage}}</b> / {{evPages}} 页 · 共 <b class="mono">{{fmt(evTotal)}}</b> 条</span>
@@ -849,6 +900,22 @@ button.prefill:hover{color:var(--prefill-ink)}
       </template>
     </div>
   </div>
+  <aside class="card" aria-label="研判队列">
+    <div class="heronum">{{fmt(sv.queue)}}</div>
+    <div class="kicker">研判队列 · 需人工复核 <b style="color:var(--p0);font-weight:600">{{fmt(sv.review)}}</b></div>
+    <hr class="sep">
+    <button type="button" class="qrow s0" :aria-pressed="evFilter.priority==='P0'?'true':'false'" @click="toggleQFilter('P0')" title="点击筛选中间表格 P0 事件，再次点击取消">
+      <span class="tg">P0</span><span class="lb">高危 · 待复核</span><span class="nm">{{fmt(sv.p0)}}</span></button>
+    <button type="button" class="qrow s1" :aria-pressed="evFilter.priority==='P1'?'true':'false'" @click="toggleQFilter('P1')" title="点击筛选中间表格 P1 事件，再次点击取消">
+      <span class="tg">P1</span><span class="lb">中危 · 待复核</span><span class="nm">{{fmt(sv.p1)}}</span></button>
+    <button type="button" class="qrow s2" :aria-pressed="evFilter.priority==='P2'?'true':'false'" @click="toggleQFilter('P2')" title="点击筛选中间表格 P2 事件，再次点击取消">
+      <span class="tg">P2</span><span class="lb">低危 · 已归档候选</span><span class="nm">{{fmt(sv.p2)}}</span></button>
+    <hr class="sep">
+    <div style="display:flex;justify-content:space-between;gap:12px;font-size:var(--fs-12);color:var(--sub);padding:5px 0"><span>AI 已研判</span><b style="color:var(--ink);font-variant-numeric:tabular-nums">{{fmt(aiEffect.ai_judged)}}</b></div>
+    <div style="display:flex;justify-content:space-between;gap:12px;font-size:var(--fs-12);color:var(--sub);padding:5px 0"><span>自动移除误报</span><b style="color:var(--ink);font-variant-numeric:tabular-nums">{{fmt(aiEffect.auto_fp)}}</b></div>
+    <div style="display:flex;justify-content:space-between;gap:12px;font-size:var(--fs-12);color:var(--sub);padding:5px 0"><span>队列压缩</span><b style="color:var(--brand);font-variant-numeric:tabular-nums">{{sv.compressPct}}%</b></div>
+  </aside>
+  </div><!-- /tri -->
   <!-- 筛选空态时收起详情卡：避免残留详情与空态文案割裂（数据仍在，清筛选后恢复） -->
   <div class="card" id="ev-detail-card" v-if="evSel&&events.length">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
@@ -1938,6 +2005,9 @@ setup(){
   watch(sv,()=>{if(sieve&&sieve.el===sieveCanvas.value)
     sieve.update({nRaw:sv.value.nRaw,nEvents:sv.value.nEvents,dedup:sv.value.dedup,
       autoFp:sv.value.autoFp,p0:sv.value.p0,p1:sv.value.p1,p2:sv.value.p2,queue:sv.value.queue});});
+  /* 研判队列行点击筛选中间表格（再点取消）；入流占比条 */
+  function toggleQFilter(p){evFilter.priority=(evFilter.priority===p?'':p);evGo(1);}
+  function topSrcPct(n){const t=(st.top_src||[])[0];return t&&t.n>0?Math.max(2,Math.round(n/t.n*100)):0;}
   /* v1.5：批量 AI 研判触发（v1.4 只有接口没入口——效果为 0 的根因） */
   const aiBatchBusy=ref(false); const aiBatchJob=ref(null); let aiBatchTimer=null;  async function llmBatchRun(scope){
     if(aiBatchBusy.value){toast('已有批量任务在跑，等它完成','warn');return;}
@@ -2800,7 +2870,7 @@ setup(){
     evExpanded,toggleEvExpand,
     judge,doUndo,undoAvail,
     llmTag,srcFold,aiEffect,loadAiEffect,aiStateBadge,ovLoading,ovErr,stLoaded,evLoading,evErr,
-    sieveCanvas,sievePanel,sv,hoverGate,pinGate,toggleSievePause,sievePaused,sieveReduced,
+    sieveCanvas,sievePanel,sv,hoverGate,pinGate,toggleSievePause,sievePaused,sieveReduced,toggleQFilter,topSrcPct,
     chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
     triLlmTag,triPrefill,triLlmStage,triLlmExercise,
     triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,tcardBox,
