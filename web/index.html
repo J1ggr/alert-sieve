@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <title>告警研判平台</title>
+<script>/* 主题预着色：首屏渲染前落地 data-theme，避免闪白 */try{document.documentElement.setAttribute('data-theme',localStorage.getItem('arpt.theme')||'light')}catch(e){}</script>
 <script src="./vendor/vue.global.prod.js"></script>
 <script src="./vendor/echarts.min.js"></script>
 <script src="./sieve-funnel.js"></script>
@@ -12,112 +13,99 @@
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script> -->
 <style>
-/* ============ 设计令牌基座（值提取自既有浅色视觉，仅收敛不改观感） ============ */
-:root{
-  /* ---- 严重度体系：P0/P1/P2/误报/完成/健康 + 软底色（供 llmtag 等双编码标签用） ---- */
-  --p0:#A32D2D;
-  --p1:#854F0B;
-  --p2:#3B6D11;
-  --fp:#185FA5;
-  --done:#6B7280;
-  --ok:#2E7D32;
-  --undone:#9CA3AF;
-  --p0-soft:#FBF0F0;
-  --p1-soft:#FAF4E8;
-  --fp-soft:#EFF4FA;
-  --done-soft:#F3F4F6;
-  --done-line:#C9CFD8;
-  /* ---- 攻击链阶段色板（浅色底取值；JS TOKENS.stage/STAGE_COLORS 运行时读取同源，改色只动此处） ---- */
-  --stage-recon:#1F6FB8; --stage-exploit:#E8913A; --stage-resident:#7C5CBF;
-  --stage-c2:#C0392B; --stage-impact:#8C2F39; --stage-watch:#64748B;
-  --line-soft:#B6C2D4;             /* 时间轴虚线等弱分隔（比 --line 深、比 --sub 浅） */
-  --label-veil:rgba(255,255,255,0.85);  /* 图表点标签白底遮罩 */
-  --c2-soft:rgba(192,57,43,0.05);  /* 端口跳变 markArea 警示底（C2 色低透明度） */
-  --stage-unknown:#64748B;
-  --bg2:#F7F9FC;
+/* ============ 极光青设计令牌：品牌层 → 语义层（浅/深） → 组件层 ============
+   品牌层固定不随主题变化；语义层由 html[data-theme] 切换（默认浅色，localStorage arpt.theme 记忆）。
+   旧令牌名（--brand/--p0/--card/--line 等）作为别名收进语义层，全站七页自动重着色。 */
+:root{ /* ---- 品牌层：深空 · 极光青 ---- */
+  --brand-top:#0A0C10;--brand-top-2:#141A22;--brand-ink:#EAF0F6;--brand-sub:#8E9CAB;
+  --brand-hair:rgba(255,255,255,.10);--tile-a:#1C2632;--tile-b:#090B0F;
+  --accent:#2EE6C5;          /* 深底上的强调色 */
+  --accent-ink:#087565;      /* 浅底上的强调色（对比度已核算，勿改） */
+  --accent-soft:#E5F8F3;--accent-line:#A6E2D6;
+  /* ---- 全局标量（主题无关） ---- */
+  --ease:cubic-bezier(.2,.8,.2,1);--dur-1:120ms;--dur-2:180ms;--dur-3:260ms;
+  --num-weight:600;--num-track:-.02em;
+  /* ---- 组件层旧名标量：圆角/字号（观感标量沿用既有值） ---- */
+  --r-2:2px;--r-4:4px;--r-5:5px;--r-6:6px;--r-8:8px;--r-10:10px;--r-12:12px;--r-round:50%;
+  --fs-11:11px;--fs-12:12px;--fs-13:13px;--fs-14:14px;--fs-15:15px;--fs-17:17px;
+  --fs-20:20px;--fs-22:22px;--fs-26:26px;--fs-34:34px;--fs-38:38px;
+}
+/* ---- 语义层 · 浅色（默认） ---- */
+html[data-theme="light"]{
+  --bg:#F1F3F6;--bg2:#F7F9FC;--card:#FFFFFF;--line:#E2E6EB;
+  --surface-subtle:#FAFBFC;--surface-raise:#FAFBFC;--surface-hover:#EEF1F5;--surface-hover-alt:#EAF3F0;--surface-sel:#F0F4FA;
+  --track:#EEF1F5;--formula-bg:#F5F7F9;--kbd-bg:#F6F8FA;--kbd-line:#CDD4DC;--tag-plain-bg:#EEF1F5;
+  --ink:#0F1720;--sub:#626E7B;--ink-inverse:#FFFFFF;
+  /* 品牌与焦点：--brand=选中/焦点/主指标（浅底用 accent-ink） */
+  --brand:#087565;--focus:#087565;
+  --header-bg:linear-gradient(180deg,var(--brand-top-2) 0%,var(--brand-top) 100%);
+  /* 严重度体系（点+文字软底标签；sev 色只表达风险，不与强调色混用） */
+  --p0:#B4232A;--p1:#8A5208;--p2:#2F6B12;
+  --p0-soft:#FDF1F1;--p1-soft:#FDF6E8;--p2-soft:#EFF7E8;--p2-line:#CCE1B9;
+  --fp:#4E6E8E;--fp-soft:#EEF2F6;--fp-line:#CBD6E0;
+  --done:#626E7B;--done-soft:#F3F4F6;--done-line:#C9CFD8;
+  --ok:#2F6B12;--undone:#8A96A3;
+  --stage-recon:#1F6FB8;--stage-exploit:#B26A12;--stage-resident:#6B4FB0;
+  --stage-c2:#B4232A;--stage-impact:#8C2F39;--stage-watch:#626E7B;--stage-unknown:#626E7B;
+  --line-soft:#B6C2D4;--label-veil:rgba(255,255,255,0.85);--c2-soft:rgba(192,57,43,0.05);
   --exercise:#7C3AED;
-  /* ---- 中性信息色：IOC 标签等非严重度强调（与 --fp 同源蓝，避免误用 P0/P1/P2 严重度色） ---- */
-  --info:#185FA5;
-  /* ---- 分数构成条三段色阶：基础×资产×链是乘法因子，不是严重度，禁止复用 P0/P1/P2 色 ---- */
-  --seq-base:#1F4FA0;
-  --seq-asset:#3A62A8;
-  --seq-chain:#4E74AD;
-  /* ---- 表面与边框 ---- */
-  --bg:#F5F6F8;
-  --card:#FFFFFF;
-  --line:#E3E6EB;
-  --surface-subtle:#FAFBFC;
-  --surface-raise:#F7F9FC;
-  --surface-hover:#EEF1F5;
-  --surface-hover-alt:#EEF3FA;
-  --surface-sel:#F0F4FA;
-  --track:#E5E9EF;
-  --formula-bg:#F4F6F9;
-  --kbd-bg:#F6F8FA;
-  --kbd-line:#C9CFD8;
-  --tag-plain-bg:#E8EBF0;
-  /* ---- 文字 ---- */
-  --ink:#1F2329;
-  --sub:#646A73;
-  --ink-inverse:#FFFFFF;
-  /* ---- 品牌与焦点 ---- */
-  --brand:#1F4FA0;
-  --focus:#1F4FA0;
-  --header-bg:#14315C;  /* 顶栏品牌色 */
-  /* ---- 信息条 / 批量条 / 合并条 ---- */
-  --info-bg:#F5F9FF;
-  --info-line:#C9DCFF;
-  --bulk-bg:#EEF4FF;
-  --merge-bg:#EEEDFE;
-  --merge-line:#CECBF6;
-  --merge-ink:#3C3489;
-  /* ---- 代码块（浅色底：深色块在浅色页面对比过猛，改浅底 + 细边框） ---- */
-  --code-bg:#F4F6F9;
-  --code-ink:#2A3547;
-  --code-line:#D9DEE6;
-  /* ---- mark 高亮 ---- */
-  --mark-bg:#FFE58F;
-  --mark-ink:#7A4D00;
-  /* ---- 预填态按钮（AI 建议待确认） ---- */
-  --prefill-bg:#FFF3E0;
-  --prefill-line:#E8913A;
-  --prefill-ink:#B26A00;
-  --prefill-ring:rgba(232,145,58,.28);
-  /* ---- 阴影与遮罩（浮层专用） ---- */
-  --shadow-drawer:-8px 0 24px rgba(15,23,42,.18);
-  --shadow-float:0 4px 14px rgba(0,0,0,.12);
-  --shadow-card:0 2px 10px rgba(0,0,0,.06);
-  --shadow-modal:0 8px 30px rgba(0,0,0,.3);
-  --overlay:rgba(15,23,42,.35);
-  --overlay-strong:rgba(15,20,30,.55);
-  /* ---- 圆角 ---- */
-  --r-2:2px;
-  --r-4:4px;
-  --r-5:5px;
-  --r-6:6px;
-  --r-8:8px;
-  --r-10:10px;
-  --r-12:12px;
-  --r-round:50%;
-  /* ---- 字阶（--fs-11 为装饰性小字号：kbdhint/计数徽标/占比条内文字，仅用于非关键信息） ---- */
-  --fs-11:11px;
-  --fs-12:12px;
-  --fs-13:13px;
-  --fs-14:14px;
-  --fs-15:15px;
-  --fs-17:17px;
-  --fs-20:20px;
-  --fs-22:22px;
-  --fs-26:26px;
-  --fs-34:34px;
-  --fs-38:38px;
+  --info:#4E6E8E;--info-bg:#F5F9FF;--info-line:#C9DCFF;
+  --seq-base:#4E5D6C;--seq-asset:#5E6E7F;--seq-chain:#6E7E92;
+  --bulk-bg:#EEF4FF;--merge-bg:#EEEDFE;--merge-line:#CECBF6;--merge-ink:#3C3489;
+  --code-bg:#F5F7F9;--code-ink:#2A3547;--code-line:#D9DEE6;
+  --mark-bg:#FFE58F;--mark-ink:#7A4D00;
+  --prefill-bg:#FDF6E8;--prefill-line:#B26A12;--prefill-ink:#8A5208;--prefill-ring:rgba(178,106,18,.28);
+  --shadow-drawer:-8px 0 24px rgba(15,23,32,.18);
+  --shadow-float:0 4px 14px rgba(15,23,32,.12);
+  --shadow-card:0 2px 10px rgba(15,23,32,.06);
+  --shadow-modal:0 8px 30px rgba(15,23,32,.3);
+  --overlay:rgba(15,23,32,.35);--overlay-strong:rgba(15,23,32,.55);
+  /* 降噪筛仪表井（--core-* 供筛芯渲染器读取，换主题不改编绘代码） */
+  --well-border:#1B2E42;--core-bg:#070C12;--core-bg-2:#0F1D2C;--core-line:#5D84A8;
+  --core-accent:var(--accent);--core-noise:#8FA9C4;--core-ice:#E3F4FF;--core-reject:#5F7387;
+  --core-p0:#FF7B72;--core-p1:#F3B354;--core-p2:#6BD68C;
+}
+/* ---- 语义层 · 深色 ---- */
+html[data-theme="dark"]{
+  --bg:#0A0E13;--bg2:#0D131A;--card:#121921;--line:#222E3A;
+  --surface-subtle:#172029;--surface-raise:#172029;--surface-hover:#1E2934;--surface-hover-alt:#1B2A33;--surface-sel:#1B2733;
+  --track:#1E2934;--formula-bg:#0D131A;--kbd-bg:#172029;--kbd-line:#31424F;--tag-plain-bg:#1E2934;
+  --ink:#E9EFF5;--sub:#8A9AAB;--ink-inverse:#FFFFFF;
+  --brand:#2EE6C5;--focus:#2EE6C5;
+  --header-bg:linear-gradient(180deg,var(--brand-top-2) 0%,var(--brand-top) 100%);
+  --p0:#FF8A82;--p1:#F3B354;--p2:#8FD47A;
+  --p0-soft:#34181D;--p1-soft:#312614;--p2-soft:#1A2816;--p2-line:#2E4827;
+  --fp:#7FA3C4;--fp-soft:#18222C;--fp-line:#2B4257;
+  --done:#8FA0B3;--done-soft:#1E2934;--done-line:#31424F;
+  --ok:#6BD68C;--undone:#6E7D8C;
+  --stage-recon:#6FB1E8;--stage-exploit:#F0A45C;--stage-resident:#A98FD8;
+  --stage-c2:#E06A5C;--stage-impact:#D66A76;--stage-watch:#93A3B5;--stage-unknown:#8A9AAB;
+  --line-soft:#44586B;--label-veil:rgba(18,25,33,0.85);--c2-soft:rgba(224,106,92,0.10);
+  --exercise:#A78BFA;
+  --info:#7FB0E0;--info-bg:#12202E;--info-line:#2B4257;
+  --seq-base:#7C8FA3;--seq-asset:#8DA0B4;--seq-chain:#9EB2C6;
+  --bulk-bg:#14202B;--merge-bg:#1B1830;--merge-line:#463F7A;--merge-ink:#B3A9E8;
+  --code-bg:#0D131A;--code-ink:#B8C5D2;--code-line:#2B3644;
+  --mark-bg:rgba(243,179,84,.25);--mark-ink:#F3C96B;
+  --prefill-bg:#312614;--prefill-line:#F3B354;--prefill-ink:#F0B45C;--prefill-ring:rgba(243,179,84,.28);
+  --shadow-drawer:-8px 0 24px rgba(0,0,0,.6);
+  --shadow-float:0 4px 14px rgba(0,0,0,.5);
+  --shadow-card:0 2px 10px rgba(0,0,0,.4);
+  --shadow-modal:0 8px 30px rgba(0,0,0,.7);
+  --overlay:rgba(0,0,0,.45);--overlay-strong:rgba(0,0,0,.62);
+  --well-border:#22364A;--core-bg:#05090E;--core-bg-2:#0C1A28;--core-line:#5D84A8;
+  --core-accent:var(--accent);--core-noise:#93AEC9;--core-ice:#E6F6FF;--core-reject:#687D92;
+  --core-p0:#FF7B72;--core-p1:#F3B354;--core-p2:#6BD68C;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{font:var(--fs-14)/1.5 "Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 [v-cloak]{display:none}
 /* 键盘焦点环：全局补偿；鼠标点击表单元素不显示（维持基线观感） */
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-header{background:var(--header-bg);border-bottom:1px solid rgba(255,255,255,.08);padding:0 24px;display:flex;align-items:center;gap:24px;height:52px;position:sticky;top:0;z-index:20}
+header{background:var(--header-bg);border-bottom:1px solid var(--brand-hair);padding:0 24px;display:flex;align-items:center;gap:24px;height:56px;position:sticky;top:0;z-index:20}
+/* 主题切换按钮（顶栏深底适配） */
+.theme-toggle{background:rgba(255,255,255,.08);border:1px solid var(--brand-hair);color:var(--brand-sub);border-radius:var(--r-6);width:32px;height:32px;padding:0;font-size:var(--fs-14);cursor:pointer;flex:none;display:grid;place-items:center}
+.theme-toggle:hover{background:rgba(255,255,255,.14);color:var(--brand-ink)}
 /* ---- 品牌区：三层渐窄漏斗线框 + 高亮菱形（筛出的信号）+ 双行字标 ---- */
 .brand{display:flex;align-items:center;gap:9px;flex:none}
 .brand-logo{display:block;flex:none}
@@ -158,9 +146,12 @@ select:focus:not(:focus-visible),input:focus:not(:focus-visible),textarea:focus:
 textarea{width:100%;min-height:110px;font-family:Consolas,monospace;font-size:var(--fs-12)}
 button{border:1px solid var(--line);background:var(--card);border-radius:var(--r-6);padding:6px 14px;cursor:pointer;color:var(--ink)}
 button:hover{border-color:var(--brand);color:var(--brand)}
-button.primary{background:var(--brand);border-color:var(--brand);color:var(--ink-inverse)}
-button.primary:hover{opacity:.9;color:var(--ink-inverse)}
-button.danger{background:var(--p0);border-color:var(--p0);color:var(--ink-inverse)}
+/* 主操作：深色品牌面（不随主题翻转，与 demo .btn.primary 同语义） */
+button.primary{background:var(--brand-top);border-color:var(--brand-top);color:var(--brand-ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+button.primary:hover{background:var(--brand-top-2);border-color:var(--brand-top-2);color:var(--brand-ink)}
+/* 危险操作：严重度软底（不做实心饱和色块，颜色+文字双编码） */
+button.danger{background:var(--p0-soft);border-color:var(--p0);color:var(--p0)}
+button.danger:hover{background:var(--p0);border-color:var(--p0);color:var(--ink-inverse)}
 button:disabled{opacity:.45;cursor:not-allowed}
 table{width:100%;border-collapse:collapse;font-size:var(--fs-13)}
 th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
@@ -169,11 +160,18 @@ th.sortable{cursor:pointer}
 th.sortable:hover{color:var(--brand)}
 tbody tr.rowclick{cursor:pointer}
 tbody tr.rowclick:hover{background:var(--surface-sel)}
-.tag{display:inline-block;padding:1px 8px;border-radius:var(--r-10);font-size:var(--fs-12);font-weight:600;color:var(--ink-inverse)}
-.tag.p0{background:var(--p0)} .tag.p1{background:var(--p1)} .tag.p2{background:var(--p2)}
-.tag.done{background:var(--done)} .tag.fp{background:var(--fp)} .tag.undone{background:var(--undone)}
-.tag.plain{background:var(--tag-plain-bg);color:var(--sub)}
-.tag.info{background:var(--info)}
+/* 标签统一「点+文字」软底（禁止实心饱和色块做优先级标签）：颜色+文字双编码 */
+.tag{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:var(--r-4);font-size:var(--fs-12);font-weight:600;
+  border:1px solid var(--done-line);background:var(--done-soft);color:var(--sub)}
+.tag::before{content:"";width:5px;height:5px;border-radius:var(--r-round);background:currentColor;flex:none}
+.tag.p0{background:var(--p0-soft);border-color:var(--p0);color:var(--p0)}
+.tag.p1{background:var(--p1-soft);border-color:var(--p1);color:var(--p1)}
+.tag.p2{background:var(--p2-soft);border-color:var(--p2);color:var(--p2)}
+.tag.done{background:var(--done-soft);border-color:var(--done-line);color:var(--done)}
+.tag.fp{background:var(--fp-soft);border-color:var(--fp);color:var(--fp)}
+.tag.undone{background:transparent;border-color:var(--undone);color:var(--undone)}
+.tag.plain{background:var(--tag-plain-bg);border-color:var(--line);color:var(--sub)}
+.tag.info{background:var(--info-bg);border-color:var(--info);color:var(--info)}
 .mono{font-family:Consolas,monospace;font-size:var(--fs-12)}
 .sub{color:var(--sub);font-size:var(--fs-12)}
 .empty{text-align:center;padding:40px 10px;color:var(--sub)}
@@ -189,6 +187,10 @@ tbody tr.rowclick:hover{background:var(--surface-sel)}
 .stat.c-p1 .dot{background:var(--p1)} .stat.c-p1 .num{color:var(--p1)}
 .stat.c-p2 .dot{background:var(--p2)} .stat.c-p2 .num{color:var(--p2)}
 .stat.c-raw .dot{background:var(--brand)} .stat.c-raw .num{color:var(--brand)}
+.stat.c-fp .dot{background:var(--fp)} .stat.c-fp .num{color:var(--fp)}
+.stat.c-brand .dot{background:var(--brand)} .stat.c-brand .num{color:var(--brand)}
+/* 内联样式收拢：13 张卡片的 .num 统一 26px（原 style="font-size:26px" 的类化） */
+.stat .num.mini{font-size:var(--fs-26);font-weight:700;font-family:Consolas,monospace;margin-top:4px}
 .stat.c-p0{cursor:pointer} .stat.c-p1{cursor:pointer}
 .chart{width:100%;height:280px}
 .filterbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
@@ -360,8 +362,8 @@ button.prefill:hover{color:var(--prefill-ink)}
       <path d="M3.5 4 H22.5 L19.8 8.2 H6.2 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
       <path d="M6.5 10 H19.5 L16.5 16 H9.5 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
       <path d="M10.8 18.5 H15.2 L13.4 22 H12.6 Z" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/>
-      <!-- 高亮菱形：筛出的信号 -->
-      <path d="M13 10.4 L15.6 13 L13 15.6 L10.4 13 Z" fill="#66A3FF"/>
+      <!-- 高亮菱形：筛出的信号（强调色随令牌） -->
+      <path d="M13 10.4 L15.6 13 L13 15.6 L10.4 13 Z" fill="var(--accent)"/>
     </svg>
     <div class="brand-word">
       <span class="brand-name">Alert Sieve</span>
@@ -373,9 +375,10 @@ button.prefill:hover{color:var(--prefill-ink)}
     <a v-for="t in tabs" :key="t.id" :class="{on:tab===t.id}" tabindex="0" @click="go(t.id)" @keydown.enter="go(t.id)">{{t.name}}<span class="kbdhint" v-if="t.hint">{{t.hint}}</span></a>
     <a tabindex="0" @click="openScreen" @keydown.enter="openScreen" title="新窗口打开安全运营大屏">大屏 ⧉</a>
   </nav>
-  <select v-if="batches.length" v-model="batchId" @change="onBatchChange" style="max-width:220px" title="当前批次">
-    <option v-for="b in batches" :key="b.id" :value="b.id">#{{b.id}} {{b.name}}</option>
-  </select>
+    <select v-if="batches.length" v-model="batchId" @change="onBatchChange" style="max-width:220px" title="当前批次">
+      <option v-for="b in batches" :key="b.id" :value="b.id">#{{b.id}} {{b.name}}</option>
+    </select>
+    <button type="button" class="theme-toggle" @click="toggleTheme" :title="theme==='dark'?'切换到浅色主题':'切换到深色主题'" :aria-label="theme==='dark'?'切换到浅色主题':'切换到深色主题'">{{theme==='dark'?'☀':'☾'}}</button>
 </header>
 <div id="toasts">
   <div v-for="t in toasts" :key="t.id" class="toast" :class="t.type">
@@ -413,11 +416,11 @@ button.prefill:hover{color:var(--prefill-ink)}
     </div>
     <div class="card"><h3>AI 研判效果 <span class="sub" v-if="llmCfg.enabled">LLM 已启用 · 同口径四数字（数据源 /api/llm/effect）</span><span class="sub" v-else>LLM 未启用，数字为历史预审结果</span></h3>
       <div class="row" style="gap:10px;flex-wrap:wrap">
-        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--brand)"></i>AI 已研判</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(aiEffect.ai_judged)}}</div></div>
-        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--fp)"></i>自动移除误报</div><div class="num" style="font-size:26px;color:var(--fp)">{{fmt(aiEffect.auto_fp)}}</div></div>
-        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--p0)"></i>确证待复核</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(aiEffect.ai_threat_pending)}}</div></div>
-        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--p1)"></i>待人工</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(aiEffect.human_pending)}}</div></div>
-        <div class="stat tight-lg"><div class="label"><i class="dot" style="background:var(--p2)"></i>队列降噪</div><div class="num" style="font-size:26px;color:var(--p2)">{{aiEffect.queue_removed_pct}}%</div></div>
+        <div class="stat tight-lg c-brand"><div class="label"><i class="dot"></i>AI 已研判</div><div class="num mini">{{fmt(aiEffect.ai_judged)}}</div></div>
+        <div class="stat tight-lg c-fp"><div class="label"><i class="dot"></i>自动移除误报</div><div class="num mini">{{fmt(aiEffect.auto_fp)}}</div></div>
+        <div class="stat tight-lg c-p0"><div class="label"><i class="dot"></i>确证待复核</div><div class="num mini">{{fmt(aiEffect.ai_threat_pending)}}</div></div>
+        <div class="stat tight-lg c-p1"><div class="label"><i class="dot"></i>待人工</div><div class="num mini">{{fmt(aiEffect.human_pending)}}</div></div>
+        <div class="stat tight-lg c-p2"><div class="label"><i class="dot"></i>队列降噪</div><div class="num mini">{{aiEffect.queue_removed_pct}}%</div></div>
       </div>
       <div class="filterbar" style="margin:10px 0 0">
         <button class="primary" :disabled="aiBatchBusy||!llmCfg.enabled" @click="llmBatchRun('p0p1')"
@@ -1046,14 +1049,14 @@ button.prefill:hover{color:var(--prefill-ink)}
   </div>
   <template v-if="intr">
     <div class="row" style="margin-bottom:16px;gap:10px;flex-wrap:wrap">
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p2)"></i>内对内告警</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.n_in_in)}}</div></div>
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p0)"></i>内对内 P0</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.p0_in_in)}}</div></div>
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p1)"></i>外→内</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_out_in)}}</div></div>
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p1)"></i>内→外（回连候选）</div><div class="num" style="font-size:26px;color:var(--p1)">{{fmt(intr.summary.n_in_out)}}</div></div>
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--brand)"></i>疑似沦陷（双重证据）</div><div class="num" style="font-size:26px;color:var(--brand)">{{fmt(intr.summary.dual_evidence_n)}}</div></div>
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p0)"></i>横向源</div><div class="num" style="font-size:26px;color:var(--p0)">{{fmt(intr.summary.lateral_chains)}}</div></div>
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p2)"></i>未登记内网 IP</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.unreg_n)}}</div></div>
-      <div class="stat tight"><div class="label"><i class="dot" style="background:var(--p2)"></i>资产条目</div><div class="num" style="font-size:26px;color:var(--p2)">{{fmt(intr.summary.asset_entries)}}</div></div>
+      <div class="stat tight c-p2"><div class="label"><i class="dot"></i>内对内告警</div><div class="num mini">{{fmt(intr.summary.n_in_in)}}</div></div>
+      <div class="stat tight c-p0"><div class="label"><i class="dot"></i>内对内 P0</div><div class="num mini">{{fmt(intr.summary.p0_in_in)}}</div></div>
+      <div class="stat tight c-p1"><div class="label"><i class="dot"></i>外→内</div><div class="num mini">{{fmt(intr.summary.n_out_in)}}</div></div>
+      <div class="stat tight c-p1"><div class="label"><i class="dot"></i>内→外（回连候选）</div><div class="num mini">{{fmt(intr.summary.n_in_out)}}</div></div>
+      <div class="stat tight c-brand"><div class="label"><i class="dot"></i>疑似沦陷（双重证据）</div><div class="num mini">{{fmt(intr.summary.dual_evidence_n)}}</div></div>
+      <div class="stat tight c-p0"><div class="label"><i class="dot"></i>横向源</div><div class="num mini">{{fmt(intr.summary.lateral_chains)}}</div></div>
+      <div class="stat tight c-p2"><div class="label"><i class="dot"></i>未登记内网 IP</div><div class="num mini">{{fmt(intr.summary.unreg_n)}}</div></div>
+      <div class="stat tight c-p2"><div class="label"><i class="dot"></i>资产条目</div><div class="num mini">{{fmt(intr.summary.asset_entries)}}</div></div>
     </div>
     <div class="subtabs">
       <a v-for="s in intrSubs" :key="s.id" :class="{on:intrSub===s.id}" @click="intrSub=s.id">{{s.name}}<span class="n" v-if="s.count!=null">{{s.count}}</span></a>
@@ -1381,12 +1384,34 @@ const TOKENS={
   stage:{侦察:cv('--stage-recon'),利用:cv('--stage-exploit'),驻留:cv('--stage-resident'),
          C2:cv('--stage-c2'),影响:cv('--stage-impact'),观察:cv('--stage-watch')}
 };
+/* 主题切换后重读令牌（ECharts 不解析 CSS 变量，需按当前主题重新取值重绘） */
+function refreshTokens(){
+  Object.assign(TOKENS,{p0:cv('--p0'),p1:cv('--p1'),p2:cv('--p2'),fp:cv('--fp'),ok:cv('--ok'),
+    brand:cv('--brand'),info:cv('--info'),
+    seqBase:cv('--seq-base'),seqAsset:cv('--seq-asset'),seqChain:cv('--seq-chain'),
+    ink:cv('--ink'),inkInverse:cv('--ink-inverse'),sub:cv('--sub'),lineSoft:cv('--line-soft'),
+    c2Soft:cv('--c2-soft'),labelVeil:cv('--label-veil'),stageUnknown:cv('--stage-unknown')});
+  Object.assign(TOKENS.stage,{侦察:cv('--stage-recon'),利用:cv('--stage-exploit'),驻留:cv('--stage-resident'),
+    C2:cv('--stage-c2'),影响:cv('--stage-impact'),观察:cv('--stage-watch')});
+}
 const app=createApp({
 setup(){
   /* ---------- 基础 ---------- */
   const tabs=[{id:'overview',name:'总览'},{id:'import',name:'导入中心'},{id:'events',name:'事件看板'},
     {id:'triage',name:'研判模式',hint:'★'},{id:'alerts',name:'告警浏览'},{id:'chains',name:'攻击链'},{id:'internal',name:'内网视角'},{id:'ops',name:'运营中心'}];
   function openScreen(){window.open('/screen.html');}
+  /* ---------- 主题（浅/深，默认浅色，localStorage arpt.theme 记忆） ---------- */
+  const theme=ref(document.documentElement.getAttribute('data-theme')||'light');
+  async function toggleTheme(){
+    const next=theme.value==='dark'?'light':'dark';
+    theme.value=next;
+    document.documentElement.setAttribute('data-theme',next);
+    try{localStorage.setItem('arpt.theme',next);}catch(e){}
+    refreshTokens();
+    /* 已渲染图表按新令牌重绘（只重绘当前页可见图表） */
+    if(tab.value==='overview'&&stLoaded.value){await nextTick();renderCharts();}
+    if(tab.value==='chains'&&chainSel.value)renderChainChart();
+  }
   /* md 报告：BE 返回 {md,generated_at} JSON → Blob 下载（文件名带批次与日期） */
   async function downloadReport(fmt){
     try{
@@ -2613,7 +2638,7 @@ setup(){
     });
     window.addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
   });
-  return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,sevOf,
+  return {tabs,tab,go,batches,batchId,onBatchChange,selectBatch,fmt,pct,PRIOS,sevOf,theme,toggleTheme,
     st,statFlip,drillPriority,prioSummary,chPie,chRule,chHour,chSrc,chTrend,
     evHasFilter,clearEvFilter,
     stdFields,impFiles,impName,impBusy,preview,mapEdit,job,onFiles,doPreview,doImport,fileListText,
