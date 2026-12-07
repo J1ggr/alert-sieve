@@ -410,8 +410,11 @@ button.prefill:hover{color:var(--prefill-ink)}
 .sp-details summary::-webkit-details-marker{display:none}
 .sp-details summary::before{content:"";width:0;height:0;border-left:5px solid var(--undone);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform var(--dur-1)}
 .sp-details[open] summary::before{transform:rotate(90deg)}
-/* ---- 极光青·三栏：左入流 264 · 中筛出的事件 · 右研判队列 300 ---- */
-.tri{display:grid;grid-template-columns:264px minmax(0,1fr) 300px;gap:16px;align-items:start}
+/* ---- 极光青·三栏：左入流 · 中筛出的事件 · 右研判队列 ----
+   列宽预算回归修复：中间表格固定列合计需要 ≥710px 才能给「源/目标资产」留出
+   完整可见宽度（1440 下旧 264/300 配比把该列压成 0px），两侧栏相应收窄 */
+.tri{display:grid;grid-template-columns:236px minmax(0,1fr) 276px;gap:16px;align-items:start}
+@media (max-width:1500px){.tri{grid-template-columns:208px minmax(0,1fr) 240px}}
 .tri .card{margin-bottom:16px}
 .tri .heronum{font-size:var(--fs-34);line-height:1.05;font-weight:var(--num-weight);letter-spacing:-.025em;font-variant-numeric:tabular-nums;color:var(--ink)}
 .tri .kicker{font-size:var(--fs-12);color:var(--sub);margin-top:4px}
@@ -436,11 +439,19 @@ button.prefill:hover{color:var(--prefill-ink)}
 .qrow.s2 .tg{color:var(--p2);background:var(--p2-soft);border-color:var(--p2)}
 .qrow .lb{font-size:var(--fs-12);color:var(--sub)}
 .qrow .nm{font-size:var(--fs-17);font-weight:var(--num-weight);letter-spacing:var(--num-track);font-variant-numeric:tabular-nums;color:var(--ink)}
-/* 表格增强：粘顶表头 + 行悬浮左侧强调线 + AI 置信微条 + 键盘提示脚注 */
+/* 表格增强：粘顶表头 + 行悬浮左侧强调线 + 键盘提示脚注；
+   列宽治理：收紧行内边距，为「源/目标资产」「命中」列让出完整可见空间 */
 .events-table thead th{position:sticky;top:56px;z-index:5}
+.events-table th,.events-table td{padding:7px 8px}
 .events-table tbody tr.rowclick:hover td:first-child{box-shadow:inset 2px 0 0 var(--brand)}
 .srcdst{display:flex;flex-direction:column;line-height:1.45}
+.srcdst>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srcdst .dst b{color:var(--ink);font-weight:500}
+/* 处置状态：处置 tag + AI tag 同行完整展示（AI 结论不得截断，%即置信度）；
+   行内 tag 收紧内边距，保证 1440 下「未处置 + AI✓ 确证威胁 75%」单行放下 */
+.vstack{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.events-table .vstack{gap:4px}
+.events-table .vstack .tag{padding:1px 6px}
 .conf{display:inline-block;width:34px;height:4px;border-radius:2px;background:var(--track);overflow:hidden;vertical-align:middle;margin-left:5px}
 .conf i{display:block;height:100%;background:var(--brand)}
 .tfoot{display:flex;align-items:center;gap:10px;padding:9px 10px;border-top:1px solid var(--line);font-size:var(--fs-11);color:var(--sub)}
@@ -821,9 +832,9 @@ button.prefill:hover{color:var(--prefill-ink)}
       <button @click="clearEvChecked">取消选择</button>
     </div>
     <table v-if="events.length" class="events-table" style="table-layout:fixed"><thead><tr>
-      <th style="width:34px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
-      <th style="width:34px">详情</th>
-      <th style="width:150px">时间</th><th v-if="mergeMode" style="width:80px">批次</th><th style="width:90px">优先级</th><th style="width:50px">分数</th><th style="width:110px">规则</th><th>源 / 目标资产</th><th style="width:50px">命中</th><th style="width:192px">处置状态</th><th style="width:80px">工单状态</th></tr></thead>
+      <th style="width:30px"><input type="checkbox" :checked="evAllChecked" @change="toggleEvAll" title="全选本页"></th>
+      <th style="width:30px">详情</th>
+      <th style="width:142px">时间</th><th v-if="mergeMode" style="width:64px">批次</th><th style="width:80px">优先级</th><th style="width:40px">分数</th><th style="width:62px">规则</th><th>源 / 目标资产</th><th style="width:54px">命中</th><th style="width:204px">处置状态</th><th style="width:72px">工单状态</th></tr></thead>
       <tbody><template v-for="e in events" :key="e.id">
         <tr class="rowclick" @click="openEvent(e)">
           <td @click.stop><input type="checkbox" v-model="evChecked[e.id]"></td>
@@ -840,7 +851,7 @@ button.prefill:hover{color:var(--prefill-ink)}
           <td class="ell" :title="e.ruleName">{{e.ruleName}}</td>
           <td class="mono addrcell" :title="e.srcIp+':'+e.srcPort+' → '+e.destIp+':'+e.destPort"><span class="srcdst"><span class="src">{{srcFold(e)}}<template v-if="e.srcPort"><span class="sub fs-xs">:{{e.srcPort}}</span></template></span><span class="dst">→ <b>{{e.destIp}}</b><template v-if="e.destPort"><span class="sub fs-xs">:{{e.destPort}}</span></template></span></span></td>
           <td>{{e.hitCount}}</td>
-          <td class="ell" :title="verdictText(e)+(llmTag(e)?' · '+llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls" :title="llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':'')">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span><span class="conf" v-if="e.llm_confidence!=null" :title="'AI 置信度 '+e.llm_confidence+'%'"><i :style="{width:e.llm_confidence+'%'}"></i></span></template></td>
+          <td :title="verdictText(e)+(llmTag(e)?' · '+llmTag(e).text+(e.llm_confidence!=null?' '+e.llm_confidence+'%':''):'')"><span class="vstack"><span class="tag" :class="verdictClass(e)">{{verdictText(e)}}</span><template v-if="llmTag(e)"><span class="tag llmtag" :class="llmTag(e).cls">{{llmTag(e).text}}<template v-if="e.llm_confidence!=null"> {{e.llm_confidence}}%</template></span></template></span></td>
           <td><span class="tag" :class="wfClass(e.workflow)">{{e.workflow||'待研判'}}</span></td>
         </tr>
         <tr v-if="evExpanded[e.id]" class="expandrow">
