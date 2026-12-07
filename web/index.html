@@ -1551,7 +1551,7 @@ button.prefill:hover{color:var(--prefill-ink)}
     <div v-else class="empty"><p>暂无审计记录</p><button class="primary" @click="go('triage')">下一步：去研判模式产生处置记录</button></div>
   </div>
   <div class="card" v-if="opsSub==='changelog'">
-    <h3>更新记录 <span class="sub">平台能力演进 · 数据来源于版本仓库 · 最新版本 <span class="tag plain mono">v1.7（待发布）</span></span></h3>
+    <h3>更新记录 <span class="sub">平台能力演进 · 数据来源于版本仓库 · 最新版本 <span class="tag plain mono">v1.7.0-aurora（已发布）</span></span></h3>
     <div class="vlog">
       <div class="vlog-item" v-for="(v,i) in versionsDesc" :key="v.ver" :class="{cur:v.current}">
         <div class="vlog-axis"><span class="vlog-dot"></span><span class="vlog-line" v-if="i<versionsDesc.length-1"></span></div>
@@ -3151,15 +3151,15 @@ setup(){
             '全站巡检：七页 × 浅深 × 1440/1920 溢出与 console 全清（⑦）',
             '事件看板列宽与 AI 研判展示回归修复'],
      hl:'极光青设计令牌三层化是后续所有页面色彩的单一来源。'},
-    {ver:'v1.7',date:'2026-12-07',theme:'更新记录与版本时间线',current:true,
+    {ver:'v1.7.0-aurora',date:'2026-12-07',theme:'更新记录与版本时间线',current:false,
      feats:['运营中心新增「更新记录」子页签：竖向版本时间线',
             '版本数据取自 git log 真实日期与 docs/ 契约文档口径',
             '已发布 / 待发布状态徽标，当前版节点强调',
             '深浅主题令牌适配，无裸色值'],
-     hl:'当前本地版本，尚未打 tag、未发布。'},
+     hl:'极光首发版：同源关联引擎上线，v1.7.0-aurora 已发布。'},
   ];
 
-  /* 倒序展示：最新版本置顶（v1.7 待发布在前，一期垫底）；数据数组保持时间正序便于维护 */
+  /* 倒序展示：最新版本置顶（v1.7.0-aurora 在前，一期垫底）；数据数组保持时间正序便于维护 */
   const versionsDesc=[...versions].reverse();
 
 
