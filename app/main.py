@@ -1378,6 +1378,14 @@ def stats(batch_id: int):
             "top_src": top_src, "trend": trend, "workflow_stats": _wf_stats(batch_id)}
 
 
+# ---------- v1.7 同源关联（入口 stub）：路由必须注册在 /api/chains/{batch_id} 之前，
+# 否则 "correlation" 会被 {batch_id} 捕获后 422；引擎实现在下方「同源关联引擎」区段 ----------
+
+@app.get("/api/chains/correlation")
+def chains_correlation(batch_id: int):
+    return _chains_correlation_impl(batch_id)
+
+
 # ---------- 二期 M5 攻击链视图 ----------
 
 @app.get("/api/chains/{batch_id}")
@@ -1433,6 +1441,393 @@ def chains(batch_id: int, window_hours: float = 24, min_events: int = 2):
     out.sort(key=lambda c: -c["event_count"])
     return {"chains": out, "total": len(out), "window_hours": window_hours,
             "min_events": min_events}
+
+
+# ---------- v1.7 同源关联引擎（六维度，/api/chains/correlation，独立于现有 /api/chains 契约） ----------
+# 路由必须声明在 /api/chains/{batch_id} 之前，否则 "correlation" 会被 {batch_id} 捕获后 422
+
+# 同源关联阈值配置（全部可调；调小更敏感、调大更保守）
+CORR_CFG = {
+    "cseg_min_src": 3,          # 维度1：C 段内最少活跃源 IP 数
+    "cseg_min_shared_rules": 2, # 维度1：C 段内被 ≥2 源共享的最少规则数
+    "rule_window_min": 10,      # 维度2：手法组合指纹时间桶（分钟，桶近似滑动窗）
+    "rule_fp_min_src": 2,       # 维度2：相同规则集合最少跨源数
+    "rule_fp_min_events": 6,    # 维度2：该指纹桶内最少事件总量（过滤偶发噪声）
+    "payload_fp_min_src": 2,    # 维度3：相同载荷/URL 指纹最少跨源数（单凭此即 high）
+    "payload_window_hour": 1,   # 维度3：载荷指纹时间桶（小时）
+    "target_min_events": 5,     # 维度4：仅统计事件数 ≥ 此值的源
+    "target_jaccard": 0.6,      # 维度4：目标集合 Jaccard 阈值
+    "target_bucket_cap": 60,    # 维度4：按主目标聚类后单桶最大源数（超限跳过防退化 O(n²)）
+    "stage_seq_min_stages": 2,  # 维度5：阶段序列最少不同阶段数（过滤单一阶段平凡序列）
+    "stage_seq_gap_min": 30,    # 维度5：序列同组内两源时间窗最大间隔（分钟）
+    "burst_median_mult": 5,     # 维度6：小时事件量超批次小时中位数的倍数
+    "burst_min_hour_events": 20,# 维度6：突发小时最少事件量（防小批次误触发）
+    "burst_max_members": 30,    # 维度6：单突发组最多成员（按事件量取前）
+    "merge_shared_members": 2,  # 跨维度组合：共享 ≥ 此数成员的组合并（basis 取并集）
+    "max_groups": 200,          # 组数上限（按成员事件总量排序取前）
+    "max_members_per_group": 60,# 单组成员数上限（按事件量取前，防超大组刷屏）
+}
+
+_CORR_BASIS_DOC = {
+    "c_segment": "同C段", "rule_combo": "手法组合", "payload_fp": "载荷指纹",
+    "target_overlap": "目标重叠", "stage_seq": "序列一致", "burst": "时间突发",
+}
+
+
+def _corr_cseg(ip: str) -> str:
+    p = str(ip or "").split(".")
+    return ".".join(p[:3]) if len(p) == 4 else str(ip or "?")
+
+
+def _corr_ts(t: str):
+    try:
+        return datetime.datetime.fromisoformat(str(t).replace(" ", "T"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _corr_bucket(t: str, minutes: int) -> str:
+    # 快路径：平台标准时间串 "YYYY-MM-DD HH:MM:SS" 直接字符串切片，免 datetime/strftime 开销
+    t = str(t or "")
+    if len(t) >= 16 and t[10] in (" ", "T"):
+        try:
+            m = int(t[14:16])
+        except ValueError:
+            return "?"
+        return "%s%02d" % (t[:14], (m // minutes) * minutes)
+    ts = _corr_ts(t)
+    if ts is None:
+        return "?"
+    base = ts.replace(minute=(ts.minute // minutes) * minutes,
+                      second=0, microsecond=0)
+    return base.strftime("%Y-%m-%d %H:%M")
+
+
+def _corr_hour(t: str) -> str:
+    t = str(t or "")
+    if len(t) >= 13 and t[10] in (" ", "T"):
+        return t[:13] + ":00"
+    ts = _corr_ts(t)
+    return ts.strftime("%Y-%m-%d %H:00") if ts else "?"
+
+
+_URL_RE = re.compile(r"https?://[^\s'\"]+", re.I)
+_IP_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+_NUM_RE = re.compile(r"\d+")
+
+
+def _corr_payload_fp(payload: str) -> str:
+    """载荷/URL 归一化指纹：提 URL 取路径、去 IP/时间戳/数字参数后 hash。
+    批次数据实况：payload 存于 alerts 表（events 表无该列），故本指纹在告警层计算后归并到源 IP。"""
+    p = str(payload or "").strip()
+    if not p:
+        return ""
+    try:
+        from urllib.parse import unquote
+        p = unquote(p)
+    except Exception:  # noqa: BLE001
+        pass
+    m = _URL_RE.search(p)
+    if m:  # URL 型载荷：保留路径骨架，去查询参数值
+        path = m.group(0).split("?")[0]
+        p = path
+    p = _IP_RE.sub("<ip>", p)
+    p = _NUM_RE.sub("<n>", p)
+    if "<n><n>" in p:  # 仅在出现相邻数字占位时才做折叠（免全量正则）
+        p = re.sub(r"<n>(?:<n>)+", "<n>", p)
+    return hashlib.sha1(p.encode("utf-8", "ignore")).hexdigest()[:16]
+
+
+def _corr_summary(basis: list, n_src: int, n_events: int, extra: str) -> str:
+    parts = []
+    if "payload_fp" in basis:
+        parts.append("%d 个 IP 载荷/URL 归一化指纹一致，疑似同一工具批量发起" % n_src)
+    if "c_segment" in basis:
+        parts.append("同 C 段 %d IP 共享手法，疑似代理池/同源团伙" % n_src)
+    if "rule_combo" in basis:
+        parts.append("%d IP 在 %d 分钟窗内使用相同规则组合" % (n_src, CORR_CFG["rule_window_min"]))
+    if "target_overlap" in basis:
+        parts.append("%d IP 目标集合高度重叠，疑似协同探测" % n_src)
+    if "stage_seq" in basis:
+        parts.append("%d IP 攻击阶段序列一致且时间相邻" % n_src)
+    if "burst" in basis:
+        parts.append(extra or "时段事件量突增，跨源集中爆发")
+    if not parts:
+        parts.append("%d 个 IP 行为同源" % n_src)
+    return "；".join(parts[:3]) + "（%d 事件）" % n_events
+
+
+class _CorrGroup:
+    __slots__ = ("members", "basis", "conf", "extra")
+
+    def __init__(self, members, basis, conf, extra=""):
+        self.members = members   # {src: {...}}
+        self.basis = basis       # [str]
+        self.conf = conf         # "high"|"medium"
+        self.extra = extra
+
+
+def _corr_union_groups(groups: list) -> list:
+    """跨维度组合：共享 ≥ merge_shared_members 个成员的组合并（basis 取并集，置信度就高）。
+    并查集按组索引，组数有限，非 O(n²) 事件级比对。"""
+    n = len(groups)
+    parent = list(range(n))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    by_src = {}
+    for gi, g in enumerate(groups):
+        for s in g.members:
+            by_src.setdefault(s, []).append(gi)
+    for s, gis in by_src.items():
+        if len(gis) < 2:
+            continue
+        k = CORR_CFG["merge_shared_members"]
+        # 同一源出现在多个组：仅当这些组之间共享 ≥k 个成员才合并——此处逐对检查组间共享成员数
+        for i in range(len(gis)):
+            for j in range(i + 1, len(gis)):
+                a, b = gis[i], gis[j]
+                if find(a) == find(b):
+                    continue
+                shared = len(groups[a].members.keys() & groups[b].members.keys())
+                if shared >= k:
+                    parent[find(b)] = find(a)
+    merged = {}
+    for gi, g in enumerate(groups):
+        r = find(gi)
+        if r not in merged:
+            merged[r] = _CorrGroup({}, [], "medium", g.extra)
+        m = merged[r]
+        m.members.update(g.members)
+        for b in g.basis:
+            if b not in m.basis:
+                m.basis.append(b)
+        if g.conf == "high":
+            m.conf = "high"
+        if g.extra and not m.extra:
+            m.extra = g.extra
+    return list(merged.values())
+
+
+def _chains_correlation_impl(batch_id: int):
+    """同源关联：六维度（C段/手法组合/载荷指纹/目标重叠/序列一致/时间突发）纯哈希分组，
+    无事件级两两比对（维度4 先按主目标聚桶再仅比桶内）。不动现有 /api/chains 契约。
+    入口 stub 在上方 /api/chains/{batch_id} 之前注册。"""
+    if not db.query_one("SELECT id FROM batches WHERE id=?", (batch_id,)):
+        raise HTTPException(404, "批次不存在。下一步：先跑一个批次")
+    t0 = time.perf_counter()
+    rows = db.query("SELECT srcIp,destIp,time,ruleId,ruleName FROM events "
+                    "WHERE batch_id=? ORDER BY time", (batch_id,))
+    if not rows:
+        return {"groups": [], "total": 0, "basis_doc": _CORR_BASIS_DOC,
+                "cfg": CORR_CFG, "elapsed_ms": 0}
+
+    # 源聚合（单遍）：事件量 / 规则集 / 目标集 / 阶段序列 / C段 / 首末时间 / 小时分布（维度6 复用）
+    srcs = {}
+    hour_n = {}
+    for r in rows:
+        h = _corr_hour(r["time"])
+        hour_n[h] = hour_n.get(h, 0) + 1
+        s = srcs.setdefault(r["srcIp"], {
+            "src_ip": r["srcIp"], "count": 0, "rules": set(), "dests": set(),
+            "dest_n": {}, "stages": [], "cseg": _corr_cseg(r["srcIp"]),
+            "first": r["time"], "last": r["time"]})
+        s["count"] += 1
+        if r["ruleId"]:
+            s["rules"].add(r["ruleId"])
+        if r["ruleName"]:
+            s["rules"].add(r["ruleName"])
+        if r["destIp"]:
+            s["dests"].add(r["destIp"])
+            s["dest_n"][r["destIp"]] = s["dest_n"].get(r["destIp"], 0) + 1
+        st = _stage(r["ruleName"], r["ruleId"])
+        if st not in s["stages"]:
+            s["stages"].append(st)
+        if s["first"] and r["time"] and r["time"] < s["first"]:
+            s["first"] = r["time"]
+        if r["time"] and r["time"] > s["last"]:
+            s["last"] = r["time"]
+
+    raw_groups = []  # [_CorrGroup]
+
+    # 维度1 同 C 段：/24 分组，段内 ≥3 活跃源且 ≥2 条规则被 ≥2 源共享 → high
+    cseg_srcs = {}
+    for s in srcs.values():
+        cseg_srcs.setdefault(s["cseg"], []).append(s)
+    for cseg, ss in cseg_srcs.items():
+        if len(ss) < CORR_CFG["cseg_min_src"]:
+            continue
+        rule_n = {}
+        for s in ss:
+            for r in s["rules"]:
+                rule_n[r] = rule_n.get(r, 0) + 1
+        shared = sorted(r for r, n in rule_n.items()
+                        if n >= 2)[:CORR_CFG["cseg_min_shared_rules"] * 3]
+        if len(shared) < CORR_CFG["cseg_min_shared_rules"]:
+            continue
+        raw_groups.append(_CorrGroup(
+            {s["src_ip"]: s for s in ss}, ["c_segment"], "high",
+            "共享规则 %d 条" % len(shared)))
+
+    # 维度2 手法组合指纹：时间桶内相同规则集合（排序串 hash）跨 ≥2 源 → high（每源指纹只算一次）
+    src_fp = {k: hashlib.sha1("|".join(sorted(s["rules"])).encode("utf-8")).hexdigest()[:16]
+              for k, s in srcs.items()}
+    combo = {}  # (bucket, fp) -> {src: count}
+    for r in rows:
+        key = (_corr_bucket(r["time"], CORR_CFG["rule_window_min"]), src_fp[r["srcIp"]])
+        c = combo.setdefault(key, {})
+        c[r["srcIp"]] = c.get(r["srcIp"], 0) + 1
+    for (bucket, fp), c in combo.items():
+        if len(c) < CORR_CFG["rule_fp_min_src"]:
+            continue
+        total = sum(c.values())
+        if total < CORR_CFG["rule_fp_min_events"]:
+            continue
+        members = {k: srcs[k] for k in c}
+        first = min(srcs[k]["first"] for k in c)
+        last = max(srcs[k]["last"] for k in c)
+        raw_groups.append(_CorrGroup(
+            members, ["rule_combo"], "high",
+            "%s 窗内相同规则组合 %d 事件" % (bucket, total)))
+
+    # 维度3 载荷/URL 归一化指纹：alerts 表 payload（events 无该列，降级说明见 _corr_payload_fp），
+    # 同指纹同小时桶跨 ≥2 源 → high（单凭此即 high）
+    for a in db.query("SELECT srcIp,time,payload FROM alerts WHERE batch_id=? "
+                      "AND payload NOT IN ('','NULL')", (batch_id,)):
+        fp = _corr_payload_fp(a["payload"])
+        if not fp:
+            continue
+        s = srcs.get(a["srcIp"])
+        if s is None:  # 该告警被聚合掉/源不在事件表（极少），跳过
+            continue
+        pfp = s.get("_pfps")
+        if pfp is None:
+            pfp = s["_pfps"] = {}
+        key = (_corr_hour(a["time"]), fp)
+        pfp[key] = pfp.get(key, 0) + 1
+    pf = {}  # (hour, fp) -> set(src)
+    for s in srcs.values():
+        for key in (s.get("_pfps") or {}):
+            pf.setdefault(key, set()).add(s["src_ip"])
+    for key, ps in pf.items():
+        if len(ps) < CORR_CFG["payload_fp_min_src"]:
+            continue
+        raw_groups.append(_CorrGroup(
+            {k: srcs[k] for k in ps}, ["payload_fp"], "high",
+            "%s 指纹 %s" % (key[0], key[1][:8])))
+
+    # 维度4 目标集合重叠：仅事件数 ≥5 的源，按主目标聚桶后仅比桶内（防 O(n²)），
+    # Jaccard ≥0.6 并查集成组 → medium
+    big = [s for s in srcs.values() if s["count"] >= CORR_CFG["target_min_events"] and s["dests"]]
+    top_dest = {}
+    for s in big:
+        d = max(s["dest_n"].items(), key=lambda kv: kv[1])[0]
+        top_dest.setdefault(d, []).append(s)
+    for d, ss in top_dest.items():
+        if len(ss) < 2 or len(ss) > CORR_CFG["target_bucket_cap"]:
+            continue
+        uf = list(range(len(ss)))
+
+        def find(x):
+            while uf[x] != x:
+                uf[x] = uf[uf[x]]
+                x = uf[x]
+            return x
+        for i in range(len(ss)):
+            for j in range(i + 1, len(ss)):
+                a, b = ss[i]["dests"], ss[j]["dests"]
+                jac = len(a & b) / len(a | b)
+                if jac >= CORR_CFG["target_jaccard"]:
+                    uf[find(j)] = find(i)
+        clusters = {}
+        for i in range(len(ss)):
+            clusters.setdefault(find(i), []).append(ss[i])
+        for cl in clusters.values():
+            if len(cl) < 2:
+                continue
+            raw_groups.append(_CorrGroup(
+                {s["src_ip"]: s for s in cl}, ["target_overlap"], "medium",
+                "主目标 %s" % d))
+
+    # 维度5 行为序列指纹：≥2 个不同阶段且序列一致 + 时间窗相邻 → medium
+    seq_map = {}
+    for s in srcs.values():
+        if len(s["stages"]) < CORR_CFG["stage_seq_min_stages"]:
+            continue
+        seq_map.setdefault(tuple(s["stages"]), []).append(s)
+    for seq, ss in seq_map.items():
+        ss.sort(key=lambda x: x["first"])
+        cur = [ss[0]]
+        gap = datetime.timedelta(minutes=CORR_CFG["stage_seq_gap_min"])
+
+        def flush(bucket):
+            if len(bucket) >= 2:
+                raw_groups.append(_CorrGroup(
+                    {s["src_ip"]: s for s in bucket}, ["stage_seq"], "medium",
+                    "序列 " + "→".join(seq)))
+        for prev, s in zip(ss, ss[1:]):
+            pt, t = _corr_ts(prev["last"]), _corr_ts(s["first"])
+            if pt and t and (t - pt) <= gap:
+                cur.append(s)
+            else:
+                flush(cur)
+                cur = [s]
+        flush(cur)
+
+    # 维度6 时间突发：小时事件量超批次小时中位数 5 倍 → 该窗内跨源归组 medium（低优先兜底，
+    # 排除已入高置信组的源，避免大量重复归组）。hour_n 已在源聚合单遍中统计
+    highs = {s for g in raw_groups if g.conf == "high" for s in g.members}
+    vals = sorted(hour_n.values())
+    med = vals[len(vals) // 2] if vals else 0
+    if med > 0:
+        for h, n in sorted(hour_n.items(), key=lambda kv: -kv[1]):
+            if n < med * CORR_CFG["burst_median_mult"] or n < CORR_CFG["burst_min_hour_events"]:
+                continue
+            in_h = {}
+            for r in rows:
+                if _corr_hour(r["time"]) == h and r["srcIp"] not in highs:
+                    in_h.setdefault(r["srcIp"], 0)
+                    in_h[r["srcIp"]] += 1
+            if len(in_h) < 2:
+                continue
+            top = sorted(in_h.items(), key=lambda kv: -kv[1])[:CORR_CFG["burst_max_members"]]
+            raw_groups.append(_CorrGroup(
+                {k: srcs[k] for k, _ in top}, ["burst"], "medium",
+                "%s 事件量 %d（中位数×%.1f）" % (h, n, n / med)))
+
+    # 跨维度组合 + 上限 + 输出
+    groups = _corr_union_groups(raw_groups)
+    for g in groups:
+        g.members = dict(sorted(g.members.items(),
+                                key=lambda kv: -kv[1]["count"])[:CORR_CFG["max_members_per_group"]])
+    groups.sort(key=lambda g: -sum(m["count"] for m in g.members.values()))
+    groups = groups[:CORR_CFG["max_groups"]]
+    out = []
+    for i, g in enumerate(groups, 1):
+        ms = sorted(g.members.values(), key=lambda s: -s["count"])
+        anchor = ms[0]
+        times = [x["first"] for x in ms if x["first"]] + [x["last"] for x in ms if x["last"]]
+        out.append({
+            "group_id": "g%d" % i,
+            "confidence": g.conf,
+            "basis": g.basis,
+            "anchor": {"src_ip": anchor["src_ip"], "event_count": anchor["count"]},
+            "members": [{"src_ip": s["src_ip"], "event_count": s["count"],
+                         "c_segment": s["cseg"],
+                         "shared_rules": sorted(s["rules"])[:12],
+                         "first_seen": s["first"], "last_seen": s["last"]}
+                        for s in ms],
+            "window": {"start": min(times) if times else "", "end": max(times) if times else ""},
+            "summary": _corr_summary(g.basis, len(ms),
+                                     sum(m["count"] for m in g.members.values()), g.extra),
+        })
+    return {"groups": out, "total": len(out), "basis_doc": _CORR_BASIS_DOC,
+            "cfg": CORR_CFG,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}
 
 
 # ---------- v1.5 内网视角（内对内）：direction 判定 + 沦陷资产榜 + 横向链 + 回流清单 ----------
