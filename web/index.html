@@ -50,7 +50,7 @@ html[data-theme="light"]{
   --line-soft:#B6C2D4;--label-veil:rgba(255,255,255,0.85);--c2-soft:rgba(192,57,43,0.05);
   --exercise:#7C3AED;
   --info:#4E6E8E;--info-bg:#F5F9FF;--info-line:#C9DCFF;
-  --seq-base:#4E5D6C;--seq-asset:#5E6E7F;--seq-chain:#6E7E92;
+  --seq-base:#4E5D6C;--seq-asset:#5E6E7F;--seq-chain:#6E7E92;--bar-ink:#FFFFFF;
   --bulk-bg:#EEF4FF;--merge-bg:#EEEDFE;--merge-line:#CECBF6;--merge-ink:#3C3489;
   --code-bg:#F5F7F9;--code-ink:#2A3547;--code-line:#D9DEE6;
   --mark-bg:#FFE58F;--mark-ink:#7A4D00;
@@ -83,7 +83,7 @@ html[data-theme="dark"]{
   --line-soft:#44586B;--label-veil:rgba(18,25,33,0.85);--c2-soft:rgba(224,106,92,0.10);
   --exercise:#A78BFA;
   --info:#7FB0E0;--info-bg:#12202E;--info-line:#2B4257;
-  --seq-base:#7C8FA3;--seq-asset:#8DA0B4;--seq-chain:#9EB2C6;
+  --seq-base:#7C8FA3;--seq-asset:#8DA0B4;--seq-chain:#9EB2C6;--bar-ink:#0F1720;
   --bulk-bg:#14202B;--merge-bg:#1B1830;--merge-line:#463F7A;--merge-ink:#B3A9E8;
   --code-bg:#0D131A;--code-ink:#B8C5D2;--code-line:#2B3644;
   --mark-bg:rgba(243,179,84,.25);--mark-ink:#F3C96B;
@@ -243,7 +243,7 @@ tr.expandrow>td{background:var(--surface-raise);padding:12px 16px;border-left:3p
 button.mini{font-size:var(--fs-12);padding:3px 10px;border-radius:var(--r-6)}
 mark{background:var(--mark-bg);color:var(--mark-ink);padding:0 2px;border-radius:var(--r-2)}
 .explain{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-.explain .bar{height:16px;border-radius:var(--r-4);overflow:hidden;display:flex;font-size:var(--fs-11);color:var(--ink-inverse)}
+.explain .bar{height:16px;border-radius:var(--r-4);overflow:hidden;display:flex;font-size:var(--fs-11);color:var(--bar-ink, var(--ink-inverse))}
 .explain .bar span{height:100%;display:flex;align-items:center;padding:0 6px;min-width:26px}
 .explain .formula{font-family:Consolas,monospace;font-size:var(--fs-12);background:var(--formula-bg);padding:6px 10px;border-radius:var(--r-6)}
 #toasts{position:fixed;top:62px;right:20px;z-index:100;display:flex;flex-direction:column;gap:8px;width:360px}
