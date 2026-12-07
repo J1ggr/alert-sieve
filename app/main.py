@@ -13,6 +13,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import logging
 import os
 import re
 import shutil
@@ -2844,6 +2845,19 @@ def llm_effect(batch_id: int):
     return r
 
 
+_AUTH_ERR_RE = re.compile(
+    r"\b40[123]\b|API\s?key|api_key|Unauthorized|Authentication|Access Denied|"
+    r"Model Not Exist|model not exist|Insufficient Balance|invalid api key",
+    re.I)
+
+
+def _is_auth_error(msg: str) -> bool:
+    """v1.5.7（M7）鉴权/配置类错误识别：词边界正则替代裸子串匹配。
+    "401" 裸子串会误中 "HTTP 1401" 或载荷中的 401；漏判 "Unauthorized" 变体则
+    导致空响应潮重试 12 次×20s 白等。判定错误 → 立即终止重试（响亮失败）。"""
+    return bool(_AUTH_ERR_RE.search(msg or ""))
+
+
 def _parse_cef_ext(text: str) -> dict:
     """CEF 扩展区（key=value，tab 分隔，值可单引号包裹）→ dict。
     dptech 态势感知「原始事件」是 CEF 扩展串而非 syslog+JSON——首个 '{' 常出现在攻击
@@ -2875,51 +2889,134 @@ def _hex_ascii(s: str):
         return None
 
 
+def _looks_structured(text: str) -> bool:
+    """v1.5.7 完整性自检：判断告警原文是否为结构化形态（CEF/JSON/已知字段名）。
+    结构化特征存在而解析失败 = 完整性事故，必须报响亮警告并附原文兜底；
+    纯文本（普通扫描 payload）解析不出字段是正常形态，不算失败。"""
+    if re.search(r"CEF:\d+\|", text):
+        return True
+    if text.lstrip().startswith(("{", "[")):
+        return True
+    return any(k in text for k in ("请求Body", "请求响应码", "响应内容", "原始事件",
+                                   "http_req_line", "http_req_hdr", "ids_match_feature",
+                                   "qBody", "qHeaders", '"message"', "uri=", "url=",
+                                   "http_method=", "http_host="))
+
+
+# v1.5.7 解析器注册表：每项 (名称, 探测函数)，函数统一返回 (成功?, 字段dict, 失败原因)。
+# 失败原因必须汇入 digest problems 进 AI 上下文/审计日志，禁止 except→{} 静默。
+def _p_syslog_json(payload: str, raw: str):
+    """syslog 前缀 + 内层 JSON → message dict。"""
+    start = payload.find("{")
+    if start < 0:
+        return False, {}, "无 JSON 段（非 syslog+JSON 形态）"
+    # 态势感知导出含非法 JSON 转义（如 UA 的 \(），先清洗 \ 后非合法转义字符的反斜杠。
+    # 注意：清洗会改写载荷内反斜杠原文（\x41→x41），problems 会标注该失真，原文以兜底为准。
+    seg = re.sub(r'\\(?!["\\/bfnrtu])', "", payload[start:])
+    try:
+        msg = (json.loads(seg) or {}).get("message") or {}
+    except (ValueError, IndexError) as ex:
+        return False, {}, "JSON 解析失败: %s" % str(ex)[:80]
+    if not msg:
+        return False, {}, "JSON 段无 message 键或为空"
+    return True, msg, None
+
+
+def _p_raw_json(payload: str, raw: str):
+    """raw 列 JSON（CSV 行字段/其他厂商导出）→ dict。"""
+    if not raw:
+        return False, {}, "raw 为空"
+    try:
+        obj = json.loads(raw)
+    except (ValueError, TypeError) as ex:
+        return False, {}, "JSON 解析失败: %s" % str(ex)[:80]
+    if not isinstance(obj, dict):
+        return False, {}, "raw 非对象型 JSON"
+    return True, obj, None
+
+
+def _p_cef_ext(payload: str, raw: str):
+    """CEF 扩展串（payload 或 raw.原始事件）→ dict。"""
+    for src in (payload, raw):
+        if "CEF:" in src:
+            cef = _parse_cef_ext(src)
+            if cef:
+                return True, cef, None
+            return False, {}, "CEF: 标记存在但扩展区解析出 0 个字段"
+    return False, {}, "无 CEF: 标记"
+
+
+DIGEST_PARSERS = (
+    ("syslog_json", _p_syslog_json),
+    ("raw_json", _p_raw_json),
+    ("cef", _p_cef_ext),
+)
+
+
 def _http_digest(s: dict):
     """dptech 态势感知 HTTP 告警 → 紧凑摘要（确定性预处理）。
     证据字段保送（v1.5.6 热修）：URL/uri/http_req_line/请求体/ids_match_feature(hex解码)/
     响应码+解码响应体 是判误报/确证的核心证据，完整传递不截断；设备指纹/规则ID/ATT&CK
-    字段保留；device_id/tenant_id/log_id 等治理字段压到最末。数据源优先级：
-    CEF 扩展串（原始事件）→ syslog JSON message → CSV 行字段。解析失败返回 None。"""
+    字段保留；device_id/tenant_id/log_id 等治理字段压到最末。
+    v1.5.7 防静默加固：
+    - 返回 (digest|None, problems)：解析器注册表逐个探测，失败原因全部汇入 problems，
+      绝不 except→{} 静默（防同类事故②）；
+    - 字段级完整性自检：结构化原文存在但 URL/请求体/响应码全缺 → problems；
+    - 所有截断带 …[截断 N 字] 标记；qHeaders 字符串形态兼容解析。"""
     import base64 as _b64
     from urllib.parse import unquote as _unquote
     payload = str(s.get("payload") or "")
     raw = str(s.get("raw") or "")
-    msg = {}
+    structured = _looks_structured(payload + " " + raw)
+    problems = []
 
-    def _parse_syslog(text):
-        """syslog 前缀 + 内层 JSON → message dict。
-        态势感知导出含非法 JSON 转义（如 UA 的 \\( ），先清洗 \\ 后非合法转义字符的反斜杠。"""
-        start = text.find("{")
-        if start < 0:
-            return {}
-        seg = re.sub(r'\\(?!["\\/bfnrtu])', "", text[start:])
+    # —— 解析器注册表 dispatch：按格式探测选择，全部尝试、失败原因必录 ——
+    parsed_syslog = parsed_row = parsed_cef = False
+    msg = row = cef = {}
+    notes = []  # 单个解析器失败：仅当全部失败或造成证据丢失时升级为 problems
+    cef_attempted = False
+    for name, fn in DIGEST_PARSERS:
         try:
-            return (json.loads(seg) or {}).get("message") or {}
-        except (ValueError, IndexError):
-            return {}
-
-    msg = _parse_syslog(payload)
-    if not msg:
-        try:
-            row0 = json.loads(raw) if raw else {}
-            msg = _parse_syslog(str(row0.get("原始事件") or ""))
-        except (ValueError, TypeError):
-            msg = {}
-    row = {}
-    try:
-        row = json.loads(raw) if raw else {}
-    except (ValueError, TypeError):
-        row = {}
-    # v1.5.6：CEF 扩展串解析（syslog+JSON 之外的第三条数据源路径）
-    cef = {}
-    for _src in (payload, str(row.get("原始事件") or "")):
-        if "CEF:" in _src:
-            cef = _parse_cef_ext(_src)
-            if cef:
-                break
+            ok, data, reason = fn(payload, raw)
+        except Exception as ex:  # noqa: BLE001 解析器自身异常也算失败原因，绝不静默
+            ok, data, reason = False, {}, "%s 异常: %s" % (type(ex).__name__, str(ex)[:80])
+        if name == "cef" and "CEF:" in (payload + raw):
+            cef_attempted = True
+        if not ok and reason:
+            notes.append("%s: %s" % (name, reason))
+        if ok:
+            if name == "syslog_json":
+                msg, parsed_syslog = data, True
+            elif name == "raw_json":
+                row, parsed_row = data, True
+            elif name == "cef":
+                cef, parsed_cef = data, True
+    if not (parsed_syslog or parsed_row or parsed_cef):
+        # 全部解析器失败：失败原因全录（结构化→integrity 事故；纯文本→正常无字段）
+        problems.extend(notes)
+    elif cef_attempted and not parsed_cef:
+        # CEF 源存在但解析失败：即使其他解析器成功，CEF 字段级证据已丢失，必须留痕
+        cef_note = next((n for n in notes if n.startswith("cef:")), "cef: CEF 解析失败")
+        problems.append(cef_note)
+    if parsed_syslog and re.search(r'\\(?![\\"/bfnrtu])', payload):
+        # 仅当清洗实际改写了载荷原文（含非法转义反斜杠）时才标注失真（M1），正常路径不产生噪音
+        problems.append("syslog_json: 载荷含非法转义反斜杠已被清洗改写，该字段原文以兜底摘录为准")
+    # v1.5.6 行为保持：syslog 失败时用 raw.原始事件 内层再探一次
+    if not msg and row.get("原始事件"):
+        ok, data, reason = _p_syslog_json(str(row.get("原始事件") or ""), "")
+        if ok:
+            msg = data
+        elif reason:
+            problems.append("syslog_json(raw.原始事件): %s" % reason)
+    # CEF 只在 syslog/row 都没拿到时再探（保持 v1.5.6 优先级）
+    if not cef and not msg and not row:
+        cef = _parse_cef_ext(payload if "CEF:" in payload else str(row.get("原始事件") or ""))
     if not msg and not cef and not row:
-        return None
+        if structured:
+            # 结构化数据全解析器失败 = 完整性事故（同类事故②根因形态）：响亮标注
+            problems.append("integrity: 结构化原文（CEF/JSON/字段特征）存在但全部解析器失败")
+        return None, problems
+
     lines = []
     # —— 关键证据字段：保送，不截断 ——
     method = cef.get("http_method") or msg.get("method") or ""
@@ -2929,11 +3026,13 @@ def _http_digest(s: dict):
     if req_line:
         lines.append("请求行: %s" % req_line)
     elif method or uri or host:
-        param = str(msg.get("httpUrlParam") or "")[:150]
-        lines.append("请求行: %s %s%s%s" % (method or "?", host, uri,
+        param = str(msg.get("httpUrlParam") or "")
+        if len(param) > 150:
+            param = param[:150] + "…[截断 %d 字]" % (len(param) - 150)
+        lines.append("请求行: %s %s%s%s" % (method or "<method缺失>", host, uri,
                                            ("?" + param) if param else ""))
     else:
-        lines.append("请求行: ?（原始事件无可解析的 HTTP 请求行字段）")
+        lines.append("请求行: <缺失>（原始事件无可解析的 HTTP 请求行字段）")
     if uri and uri not in (req_line or ""):
         lines.append("URL: %s" % uri)
     imf = cef.get("ids_match_feature") or ""
@@ -2947,23 +3046,36 @@ def _http_digest(s: dict):
         else:
             lines.append("ids_match_feature(hex原文·解码失败): %s" % imf)
     body = msg.get("qBody") or row.get("请求Body") or cef.get("qBody") or ""
-    lines.append("请求体: %s" % (body or "NULL"))
+    lines.append("请求体: %s" % (body or "<缺失>"))
     status = msg.get("httpStatus") or row.get("请求响应码") or ""
     rbody_b64 = msg.get("rBody") or row.get("响应内容") or ""
-    rbody_show = rbody_b64[:80] + ("…" if len(rbody_b64) > 80 else "")
     if rbody_b64:
+        # v1.5.7：b64decode 默认 validate=False 极少抛错，改为显式校验失败时标注原文
         try:
-            dec = _b64.b64decode(rbody_b64).decode("utf-8", errors="replace")
-            lines.append("响应: HTTP %s · rBody(base64解码): %s" % (status, dec[:220]))
-        except Exception:  # noqa: BLE001
-            lines.append("响应: HTTP %s · rBody(base64): %s" % (status, rbody_show))
+            dec = _b64.b64decode(rbody_b64, validate=True).decode("utf-8", errors="replace")
+            if len(dec) > 400:
+                dec = dec[:400] + "…[截断 %d 字]" % (len(dec) - 400)
+            lines.append("响应: HTTP %s · rBody(base64解码): %s" % (status or "<缺失>", dec))
+        except Exception:  # noqa: BLE001 binascii.Error/ValueError 等
+            rbody_show = rbody_b64[:120] + ("…[截断 %d 字]" % (len(rbody_b64) - 120)
+                                           if len(rbody_b64) > 120 else "")
+            lines.append("响应: HTTP %s · rBody(base64解码失败·原文): %s"
+                         % (status or "<缺失>", rbody_show))
     else:
-        lines.append("响应: HTTP %s" % status)
+        lines.append("响应: HTTP %s%s" % (status or "<缺失>",
+                                          "" if status else "（响应码缺失）"))
     heads = msg.get("qHeaders") or []
     hmap = {}
-    for h in heads:
-        if isinstance(h, dict) and h.get("name"):
-            hmap[str(h["name"]).lower()] = str(h.get("value", ""))
+    if isinstance(heads, list):
+        for h in heads:
+            if isinstance(h, dict) and h.get("name"):
+                hmap[str(h["name"]).lower()] = str(h.get("value", ""))
+    elif isinstance(heads, str) and heads.strip():
+        # v1.5.7 兼容其他厂商：qHeaders 为字符串形态（"k: v\nk2: v2"），逐行解析
+        for ln in heads.splitlines():
+            if ":" in ln:
+                k, _, v = ln.partition(":")
+                hmap[k.strip().lower()] = v.strip()
     if not hmap and cef.get("http_req_hdr"):
         for ln in cef["http_req_hdr"].split("\\n"):
             if ":" in ln:
@@ -2976,9 +3088,18 @@ def _http_digest(s: dict):
     if ck:
         pts.append("Cookie: 含access_token=%s · 含会话字段=%s" % ("access_token=" in ck, len(ck) > 200))
     if hmap.get("referer"):
-        pts.append("Referer: %s" % hmap["referer"][:70])
+        ref = hmap["referer"]
+        if len(ref) > 70:
+            ref = ref[:70] + "…[截断 %d 字]" % (len(ref) - 70)
+        pts.append("Referer: %s" % ref)
     if hmap.get("user-agent"):
-        pts.append("UA: %s" % hmap["user-agent"][:50])
+        ua = hmap["user-agent"]
+        if len(ua) > 80:
+            ua = ua[:80] + "…[截断 %d 字]" % (len(ua) - 80)
+        pts.append("UA: %s" % ua)
+    elif not hmap and (msg.get("qHeaders") is not None or cef.get("http_req_hdr")):
+        # v1.5.7：头部源存在但 0 个头被解析 = 请求头证据丢失，显式标注
+        pts.append("<请求头解析失败：源存在但未解析出任何头字段>")
     if pts:
         lines.append("请求头要点: " + " · ".join(pts))
     # —— 设备指纹 / 规则 / ATT&CK 字段：保留 ——
@@ -3001,12 +3122,43 @@ def _http_digest(s: dict):
         cef_src = payload if "CEF:" in payload else str(row.get("原始事件") or "")
         if len(cef_src) > 300:
             lines.append("CEF原文(冗余·截断): %s…[截断 %d 字]" % (cef_src[:300], len(cef_src) - 300))
+    # —— v1.5.7 字段级完整性自检：结构化原文含 URL/载荷特征而摘要未捕获 → problems ——
+    missing = []
+    if not uri and not req_line and re.search(r"(uri|url|http_req_line)[\"']?\s*[=:]",
+                                              payload + raw, re.I):
+        missing.append("URL/请求行")
+    if not body and re.search(r"(qBody|请求Body|请求体|body)[\"']?\s*[=:]",
+                              payload + raw, re.I):
+        missing.append("请求体")
+    if not status and re.search(r"(httpStatus|请求响应码|status)[\"']?\s*[=:]",
+                                payload + raw, re.I):
+        missing.append("响应码")
+    if missing:
+        problems.append("integrity: 关键字段(%s)在原文中存在但摘要未捕获，已附原文兜底"
+                        % "/".join(missing))
+    elif cef and not msg and not row and not any(
+            cef.get(k) for k in ("http_method", "uri", "url", "http_req_line",
+                                 "qBody", "http_req_hdr", "httpStatus")):
+        # H3：CEF 事件解析成功但 URL/请求体/响应码全缺（28911 实证形态）
+        problems.append("integrity: CEF 事件未解析出任何 HTTP 字段（URL/请求体/响应码全缺），"
+                        "已附原文兜底")
     out = "\n".join(lines)
-    return out or None
+    return (out or None), problems
+
+
+def _integrity_warnings(e: dict, samples: list) -> list:
+    """v1.5.7 完整性自检：汇总样本级解析失败原因。
+    返回非空 = 关键判据证据可能丢失，卡片头部将加 [数据完整性警告] 并附原文兜底。"""
+    ws = []
+    for s in (samples or [])[:5]:
+        for p in (s.get("digest_problems") or []):
+            ws.append("样本#%s: %s" % (s.get("id", "?"), p))
+    return ws
 
 
 def _event_evidence(e: dict):
     """事件 → (samples, related, evidence_ids)。与 /api/events/{id} 详情同一取样口径"""
+    sample_query_problem = None
     try:
         samples = db.query(
             "SELECT id,line_no,file,time,srcIp,srcPort,destIp,destPort,ruleId,ruleName,severity,payload,raw "
@@ -3014,14 +3166,23 @@ def _event_evidence(e: dict):
             "AND ((raw IS NOT NULL AND raw!='') OR (payload IS NOT NULL AND payload!='')) "
             "ORDER BY time LIMIT 5",
             (e["batch_id"], e["srcIp"], e["destIp"], e.get("destPort"), e["ruleId"]))
-    except Exception:
+    except Exception as ex:  # noqa: BLE001
+        # v1.5.7 防静默（H2）：查询失败 = 证据全空，原因计入完整性警告，绝不 except→[] 无痕迹
         samples = []
+        sample_query_problem = "样本查询失败(证据全空): %s" % str(ex)[:120]
     samples = [dict(s) for s in samples]
     for s in samples:  # v1.5.2：HTTP 告警确定性摘要，供 AI 看到被 500 字符截断丢失的关键字段
         try:
-            s["http_digest"] = _http_digest(s)
-        except Exception:  # noqa: BLE001
-            s["http_digest"] = None
+            digest, problems = _http_digest(s)
+        except Exception as ex:  # noqa: BLE001
+            # v1.5.7 防静默：摘要器自身异常必须留痕（同类事故②的调用方吞错形态）
+            digest, problems = None, ["digest 异常: %s" % str(ex)[:120]]
+        s["http_digest"] = digest
+        s["digest_problems"] = problems or []
+    if sample_query_problem and not samples:
+        # 无样本时挂占位条目，确保警告文本作为证据进入卡片（_integrity_warnings 可取到）
+        samples = [{"id": "query", "http_digest": None,
+                    "digest_problems": [sample_query_problem]}]
     try:
         related = json.loads(e.get("related_json") or "[]")
     except (TypeError, ValueError):
@@ -3065,7 +3226,25 @@ def _judge_core(eid: int) -> dict:
     e = dict(e)
     e["direction"] = "内→内" if (s_in and d_in) else ("外→内" if d_in else ("内→外" if s_in else "外→外"))
     e["zone_note"] = "%s→%s" % (s_zone or "未登记", d_zone or "未登记")
-    card = prompts.build_card(e, samples, related)
+    # v1.5.7 完整性自检（防同类事故②）：解析失败/关键字段丢失 → 卡片头部警告 + 原文兜底 + 审计留痕
+    integrity = _integrity_warnings(e, samples)
+    card = prompts.build_card(e, samples, related, integrity=integrity)
+    if integrity:
+        try:
+            logging.getLogger("uvicorn.error").warning(
+                "LLM 上下文完整性警告 事件#%s：%s", eid, "; ".join(integrity)[:300])
+        except Exception:  # noqa: BLE001 日志不可用不阻断主链
+            pass
+        try:
+            db.audit("llm_integrity_warn", "event:%d" % eid, {"problems": integrity[:10]})
+            st = db.get_config("llm_integrity_stats") or {}
+            st["count"] = int(st.get("count", 0)) + 1
+            st["last_event"] = eid
+            st["last_at"] = db.now_iso()
+            st["last_problems"] = integrity[:5]
+            db.set_config("llm_integrity_stats", st)  # 报告导出可见（_report_data 读取）
+        except Exception:  # noqa: BLE001 统计失败不阻断判定主链
+            pass
     fewshots = prompts.build_fewshots(e["ruleId"], e["ruleName"])
     ver_no = prompts.current_version_no()
     fp = "|".join(str(e.get(k, "")) for k in
@@ -3248,9 +3427,9 @@ def _run_llm_batch(batch_id, job_id, ids, scope):
                         time.sleep(60)
                     except llm.LLMError as ex:
                         # v1.5：空响应潮/瞬时 5xx → 等 20s 重试本条；鉴权/配置类错误立即失败
-                        msg = str(ex)
-                        if any(k in msg for k in ("401", "402", "403", "API key", "api_key",
-                                                  "Model Not Exist", "model not exist", "Insufficient Balance")):
+                        # v1.5.7 防回归（M7）：禁止裸子串匹配（"401" 会误中 "HTTP 1401"、
+                        # URL 含 401）；词边界正则 + 补充 Unauthorized/invalid 等变体关键词
+                        if _is_auth_error(str(ex)):
                             raise
                         ev_waits += 1
                         if ev_waits > 12:
@@ -3529,6 +3708,12 @@ def _report_data(batch_id: int):
                         (batch_id,))
     llm_auto = db.query("SELECT COUNT(*) AS c FROM events WHERE batch_id=? "
                         "AND verdict_source='llm_auto'", (batch_id,))
+    # v1.5.7（M10）：完整性警告统计（全局累计）——报告导出可见，配套审计 action=llm_integrity_warn
+    try:
+        _ist = db.get_config("llm_integrity_stats") or {}
+    except Exception:  # noqa: BLE001
+        _ist = {}
+    integrity_warn = int(_ist.get("count", 0) or 0)
     return {"b": b, "n_alerts": n_alerts,
             "n_raw": b["n_raw"] or 0, "n_events": b["n_events"] or 0,
             "p0": b["p0"] or 0, "p1": b["p1"] or 0,
@@ -3536,7 +3721,8 @@ def _report_data(batch_id: int):
             "matrix": sorted(matrix.values(), key=lambda d: -(d["1"] + d["2"] + d["3"]))[:10],
             "top20": top20, "wf": _wf_stats(batch_id),
             "iocs": iocs.aggregate(batch_id)[:20],
-            "llm_judged": llm_rows[0]["c"], "llm_auto": llm_auto[0]["c"]}
+            "llm_judged": llm_rows[0]["c"], "llm_auto": llm_auto[0]["c"],
+            "integrity_warn": integrity_warn}
 
 
 def _report_md(d: dict) -> str:
@@ -3554,6 +3740,7 @@ def _report_md(d: dict) -> str:
              "| 保留事件 n_events | %d |" % d["n_events"],
              "| P0 | %d |" % d["p0"],
              "| P1 | %d |" % d["p1"],
+             "| LLM 上下文完整性警告(累计) | %d |" % d["integrity_warn"],
              "",
              "## 二、降噪漏斗",
              "",
@@ -3661,7 +3848,8 @@ def report_docx(batch_id: int):
     table(["指标", "数值"], [("原始告警 n_raw", d["n_raw"]),
                             ("告警明细行数(alerts)", d["n_alerts"]),
                             ("保留事件 n_events", d["n_events"]),
-                            ("P0", d["p0"]), ("P1", d["p1"])])
+                            ("P0", d["p0"]), ("P1", d["p1"]),
+                            ("LLM 上下文完整性警告(累计)", d["integrity_warn"])])
     heading("二、降噪漏斗", 1)
     doc.add_paragraph("原始告警 %d → 聚合事件 %d → 保留事件 %d → P0 %d → P1 %d"
                       % (d["n_raw"], d["n_events"] + d["silent"], d["n_events"],

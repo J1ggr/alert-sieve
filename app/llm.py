@@ -37,6 +37,12 @@ class LLMError(Exception):
     """调用失败（已重试耗尽）"""
 
 
+class LLMEmptyResponse(LLMError):
+    """空响应（正文缺失/思考占满预算）——v1.5.7 防回归：探针阶梯与批量重试
+    的判据必须用 isinstance，禁止按错误文本 '空响应' 裸子串匹配（同类事故②：
+    文案一改阶梯放大逻辑即失效，与 ncc 探针漏判同构）。"""
+
+
 # ---------- api_key 加密 ----------
 
 def _fernet():
@@ -358,7 +364,9 @@ def _post_chat(cfg, messages, max_tokens, timeout, allow_reasoning_fallback=Fals
         # 判定主链路兜底：正文缺失但有思维链 → 取末尾 2000 字降级，不让整批研判崩掉
         _set_call_note("AI 返回仅含思考无正文，已用思维链降级解析")
         return reasoning[-2000:]
-    raise LLMError("空响应（疑似思考占满预算或网关仅返回 reasoning）")
+    # v1.5.7 防静默：空响应抛专用 LLMEmptyResponse（探针阶梯 isinstance 判据）；
+    # 兼容兜底：错误消息仍含「空响应」字样，旧文本匹配逻辑继续可用
+    raise LLMEmptyResponse("空响应（疑似思考占满预算或网关仅返回 reasoning）")
 
 
 def chat(messages, max_tokens=4000, temperature=0, allow_reasoning_fallback=False):
@@ -426,7 +434,9 @@ def test(profile_id=None):
                 break
             except LLMError as ex:
                 last_probe_err = ex
-                if "空响应" not in str(ex):
+                # v1.5.7 防回归：专用异常 isinstance 判据优先（不再依赖错误文本匹配），
+                # 「空响应」文本仅作旧消息兼容兜底；真 4xx/网络错误立即失败
+                if not isinstance(ex, LLMEmptyResponse) and "空响应" not in str(ex):
                     raise  # 真 4xx/网络错误，放大预算无意义，直接判失败
         if content is None:
             raise last_probe_err  # 三级全空：以最后一次空响应错误判失败

@@ -92,6 +92,7 @@ CODE_TABLE = [
 TRUNC = 500
 TRUNC_EVIDENCE = 1600          # 普通证据条目上限
 TRUNC_EVIDENCE_DIGEST = 2400   # HTTP 摘要证据上限（摘要含 URL/请求行/hex解码等关键字段，预算放宽）
+TRUNC_FALLBACK = 2400          # v1.5.7 原文兜底摘录上限（解析失败时保底证据）
 
 
 def _trunc(s, n=TRUNC):
@@ -99,6 +100,19 @@ def _trunc(s, n=TRUNC):
     if len(s) <= n:
         return s
     return s[:n] + "…[截断 %d 字]" % (len(s) - n)
+
+
+def _raw_fallback(s: dict, problems: list, budget=TRUNC_FALLBACK):
+    """v1.5.7 保底冗余（防同类事故②）：摘要解析失败时把原始串原文附加进上下文，
+    带 [原文兜底·截断 N 字] 显式标记——AI 至少能看到完整原文自己判，绝不静默 '?'。"""
+    full = str(s.get("raw") or s.get("payload") or "").strip()
+    if not full:
+        return None, 0
+    shown = full[:budget]
+    extra = len(full) - budget
+    tail = shown + ("…[原文兜底·截断 %d 字]" % extra if extra > 0 else "[原文兜底·全量]")
+    txt = "[解析异常·原文兜底]\n%s\n%s" % ("；".join(problems)[:300], tail)
+    return txt, len(txt)
 
 
 def suggest_codes(rule_id: str, rule_name: str):
@@ -116,11 +130,20 @@ def suggest_codes(rule_id: str, rule_name: str):
     return out[:3] if len(out) > 3 else out
 
 
-def build_card(event: dict, samples: list, related: list) -> str:
+def build_card(event: dict, samples: list, related: list, integrity: list = None) -> str:
     """按需求增补 v1.3 第 3.3 节格式组装事件卡片。
     证据编号 E1..En 来自 samples(≤5) + related(≤3)，每条截断 500 字符。
-    samples: [{payload, raw, time, ruleName, ...}]；related: [{id, ruleName, priority, time}]"""
+    samples: [{payload, raw, time, ruleName, ...}]；related: [{id, ruleName, priority, time}]
+    v1.5.7 防静默加固：
+    - integrity 非空 → 卡片头部 [数据完整性警告：关键字段解析失败，已附原文兜底]；
+    - 摘要解析失败（digest_problems）→ 原文兜底摘录进证据，绝不静默丢证据；
+    - 样本无载荷原文 → [样本无载荷原文，仅元数据] 显式标注（防 AI 误当载荷硬判）。"""
     sev_name = {"1": "高", "2": "中", "3": "低"}.get(str(event.get("severity", "")), "低")
+    lines = []
+    if integrity:
+        # 完整性警告置顶：确保 AI 第一眼知道证据可能不完整（v1.5.7 防同类事故②）
+        lines.append("[数据完整性警告：关键字段解析失败，已附原文]")
+        lines.append("[完整性详情] %s" % "；".join(integrity)[:400])
     line1 = "【事件 #%s】%s · %s → %s:%s" % (
         event.get("id", "?"), event.get("time", ""),
         event.get("srcIp", ""), event.get("destIp", ""), event.get("destPort", ""))
@@ -131,18 +154,42 @@ def build_card(event: dict, samples: list, related: list) -> str:
         event.get("assetClass", "edge"), event.get("hitCount", 1), len(related or []))
     if event.get("direction"):
         line3 += " · 方向：%s（zone: %s）" % (event["direction"], event.get("zone_note", "-"))
+    lines += [line1, line2, line3, "证据："]
     evidences = []
     ev_limits = []  # v1.5.6：逐证据预算——摘要证据含关键字段（URL/请求行/hex解码）放宽
     for s in (samples or [])[:5]:
-        body = s.get("raw") or s.get("payload") or json.dumps(
-            {k: s.get(k) for k in ("time", "srcIp", "destIp", "ruleName")}, ensure_ascii=False)
         digest = s.get("http_digest")
+        problems = s.get("digest_problems") or []
+        body = s.get("raw") or s.get("payload") or ""
+        if not body:
+            # v1.5.7（M6）：无载荷原文时显式标注，防止 AI 把元数据 JSON 误当载荷硬判
+            body = "[样本无载荷原文，仅元数据] " + json.dumps(
+                {k: s.get(k) for k in ("time", "srcIp", "destIp", "ruleName")},
+                ensure_ascii=False)
         if digest:
             # v1.5.6：确定性 HTTP 摘要含全部关键字段证据（保送不截断），载荷原文短截
             # 并显式标注剩余字数；整条证据预算放宽到 2400，防关键字段落入截断尾
-            ev_limits.append(TRUNC_EVIDENCE_DIGEST)
             body_show = body[:300] + ("…[截断 %d 字]" % (len(body) - 300) if len(body) > 300 else "")
-            evidences.append("[HTTP摘要]\n%s\n[载荷原文·截断] %s" % (digest, body_show))
+            ev_text = "[HTTP摘要]\n%s\n[载荷原文·截断] %s" % (digest, body_show)
+            ev_limit = TRUNC_EVIDENCE_DIGEST
+            if problems:
+                # v1.5.7（M9）：摘要部分成功但解析有异常 → 兜底摘录并入同一条证据
+                #（不新增 E 编号，保持 evidence_ids 与 _event_evidence 口径一致）
+                fb, fb_len = _raw_fallback(s, problems, budget=800)
+                if fb:
+                    ev_text += "\n" + fb
+                    ev_limit += fb_len + 100
+            evidences.append(ev_text)
+            ev_limits.append(ev_limit)
+        elif problems:
+            # v1.5.7（H1）：结构化原文解析失败 → 原文兜底摘录（原文即证据，预算 2400）
+            fb, fb_len = _raw_fallback(s, problems)
+            if fb:
+                evidences.append(fb)
+                ev_limits.append(fb_len + 100)
+            else:
+                evidences.append("[解析异常(无原文可兜底)] %s" % "；".join(problems)[:300])
+                ev_limits.append(TRUNC_EVIDENCE)
         else:
             ev_limits.append(TRUNC_EVIDENCE)
             evidences.append("[载荷] %s" % body)
@@ -151,7 +198,6 @@ def build_card(event: dict, samples: list, related: list) -> str:
             r.get("time", ""), r.get("ruleName", ""), r.get("destIp", ""),
             r.get("priority", "")))
         ev_limits.append(TRUNC_EVIDENCE)
-    lines = [line1, line2, line3, "证据："]
     if not evidences:
         evidences.append("[载荷] %s" % json.dumps(
             {k: event.get(k) for k in ("time", "srcIp", "destIp", "ruleId", "ruleName")},
