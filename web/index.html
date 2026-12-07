@@ -32,7 +32,7 @@
 }
 /* ---- 语义层 · 浅色（默认） ---- */
 html[data-theme="light"]{
-  --bg:#F1F3F6;--bg2:#F7F9FC;--card:#FFFFFF;--line:#E2E6EB;
+  --bg:#F1F3F6;--bg2:#F7F9FC;--card:#FFFFFF;--line:#E2E6EB;--line-strong:#CDD4DC;
   --surface-subtle:#FAFBFC;--surface-raise:#FAFBFC;--surface-hover:#EEF1F5;--surface-hover-alt:#EAF3F0;--surface-sel:#F0F4FA;
   --track:#EEF1F5;--formula-bg:#F5F7F9;--kbd-bg:#F6F8FA;--kbd-line:#CDD4DC;--tag-plain-bg:#EEF1F5;
   --ink:#0F1720;--sub:#626E7B;--ink-inverse:#FFFFFF;
@@ -67,7 +67,7 @@ html[data-theme="light"]{
 }
 /* ---- 语义层 · 深色 ---- */
 html[data-theme="dark"]{
-  --bg:#0A0E13;--bg2:#0D131A;--card:#121921;--line:#222E3A;
+  --bg:#0A0E13;--bg2:#0D131A;--card:#121921;--line:#222E3A;--line-strong:#31424F;
   --surface-subtle:#172029;--surface-raise:#172029;--surface-hover:#1E2934;--surface-hover-alt:#1B2A33;--surface-sel:#1B2733;
   --track:#1E2934;--formula-bg:#0D131A;--kbd-bg:#172029;--kbd-line:#31424F;--tag-plain-bg:#1E2934;
   --ink:#E9EFF5;--sub:#8A9AAB;--ink-inverse:#FFFFFF;
@@ -324,31 +324,85 @@ button.prefill:hover{color:var(--prefill-ink)}
 .pbar-inline{display:inline-block;width:120px;height:6px;border-radius:3px;overflow:hidden;background:var(--track)}
 .ai-sumbar.merge{background:var(--merge-bg);border-color:var(--merge-line)}
 .ai-sumbar.merge b{color:var(--merge-ink)}
-/* ---- P7 降噪筛仪表盘侧栏（指挥舱对比面板）：局部 --sp-* 暗色令牌仅作用于本组件，
-   不影响页面主令牌；severity 暗底提亮变体与 screen.html 同源（P0/P1/P2 语义不变） ---- */
-.events-layout{display:flex;gap:12px;align-items:flex-start;
-  --sp-bg:#0F1826;--sp-line:#26334B;--sp-ink:#E7EEF9;--sp-sub:#8FA3C2;
-  --sp-accent:#66A3FF;--sp-p0:#E5484D;--sp-p1:#E8913A;--sp-p2:#2AB3A6}
-.events-main{flex:1;min-width:0}
-.sieve-side{width:300px;flex:none;position:sticky;top:64px;
-  background:var(--sp-bg);border:1px solid var(--sp-line);border-radius:var(--r-10);
-  padding:12px 14px;color:var(--sp-ink);box-shadow:var(--shadow-card)}
-.sieve-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:var(--sp-accent)}
-.sieve-head b{font-size:var(--fs-13);letter-spacing:.5px;flex:1;color:var(--sp-ink)}
-.sieve-toggle{background:transparent;border:1px solid var(--sp-line);color:var(--sp-sub);
-  border-radius:var(--r-6);width:24px;height:24px;line-height:1;cursor:pointer;font-size:var(--fs-14);padding:0;flex:none}
-.sieve-toggle:hover{color:var(--sp-ink);border-color:var(--sp-sub)}
-.sieve-canvas{display:block;width:100%;height:380px}
-.sieve-caps{display:flex;gap:8px;justify-content:center;margin-top:6px;flex-wrap:wrap}
-.sieve-cap{font-size:var(--fs-12);font-weight:600;font-family:Consolas,monospace;border:1px solid;border-radius:999px;padding:2px 12px}
-.sieve-cap.p0{color:var(--sp-p0);border-color:var(--sp-p0);background:color-mix(in srgb,var(--sp-p0) 14%,transparent)}
-.sieve-cap.p1{color:var(--sp-p1);border-color:var(--sp-p1);background:color-mix(in srgb,var(--sp-p1) 14%,transparent)}
-.sieve-cap.p2{color:var(--sp-p2);border-color:var(--sp-p2);background:color-mix(in srgb,var(--sp-p2) 14%,transparent)}
-.sieve-note{font-size:var(--fs-11);color:var(--sp-sub);margin-top:8px;line-height:1.6}
-.sieve-expand{flex:none;writing-mode:vertical-rl;letter-spacing:3px;
-  background:var(--sp-bg, #0F1826);border:1px solid var(--sp-line, #26334B);color:var(--sp-sub, #8FA3C2);
-  border-radius:var(--r-8);padding:12px 5px;font-size:var(--fs-12);cursor:pointer;position:sticky;top:64px}
-.sieve-expand:hover{color:#E7EEF9;border-color:#8FA3C2}
+/* ---- 极光青·降噪筛面板（事件看板页面主视觉）：层卡片+仪表井+HUD ---- */
+.line-strong{border-color:var(--line-strong)}
+.sp{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r-12);
+  box-shadow:var(--shadow-card);padding:14px 16px 16px;margin-bottom:16px}
+.sp-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.sp-title{display:flex;align-items:center;gap:10px}
+.sp-ico{width:26px;height:26px;border-radius:7px;flex:none;display:grid;place-items:center;background:var(--brand-top);color:var(--accent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 1px 3px rgba(0,0,0,.3)}
+.sp-ico svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.sp-ico .dm{fill:var(--accent);stroke:none}
+.sp-title b{font-size:var(--fs-14);font-weight:600;display:block;line-height:1.25;color:var(--ink)}
+.sp-title .sub{font-size:var(--fs-11);color:var(--sub);display:block;line-height:1.25}
+.live{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:var(--r-6);font-size:var(--fs-11);color:var(--sub);
+  background:var(--surface-raise);border:1px solid var(--line)}
+.live i{width:6px;height:6px;border-radius:var(--r-round);background:var(--brand);box-shadow:0 0 0 3px var(--accent-soft);animation:livepulse 2.4s ease-in-out infinite}
+@keyframes livepulse{50%{opacity:.3}}
+.sp-flow{margin-left:auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.fl{display:flex;flex-direction:column;align-items:flex-end;line-height:1.2}
+.fl span{font:600 10px/1 Consolas,monospace;letter-spacing:.09em;color:var(--sub)}
+.fl b{font-size:var(--fs-17);font-weight:var(--num-weight);letter-spacing:var(--num-track);font-variant-numeric:tabular-nums;margin-top:3px;color:var(--ink)}
+.fl.pill{padding:5px 10px;border-radius:var(--r-6);background:var(--accent-soft);border:1px solid var(--accent-line);align-items:flex-start}
+.fl.pill span{color:var(--brand)}
+.fl.pill b{color:var(--brand)}
+.flow-arrow{color:var(--undone);width:18px;height:18px}
+.sp-pause{height:26px;padding:0 9px;font-size:var(--fs-11)}
+/* 层卡片：中心与下方筛网严格对齐（left 由渲染器 onLayout 按画布布局像素设定） */
+.gate-row{position:relative;height:132px;margin:0 1px 16px}
+.gate{position:absolute;top:0;bottom:0;transform:translateX(-50%);width:calc(19% - 12px);min-width:148px;
+  display:flex;flex-direction:column;gap:6px;padding:10px 12px 11px;text-align:left;cursor:pointer;font:inherit;
+  background:var(--card);border:1px solid var(--line);border-radius:var(--r-10);box-shadow:0 1px 2px rgba(15,23,32,.05),inset 0 1px 0 rgba(255,255,255,.8);
+  transition:border-color var(--dur-2),box-shadow var(--dur-2),transform var(--dur-2);color:var(--ink)}
+.gate::after{content:"";position:absolute;left:50%;bottom:-13px;width:1px;height:13px;background:var(--line-strong)}
+.gate::before{content:"";position:absolute;left:50%;bottom:-18px;width:9px;height:9px;margin-left:-4.5px;border-radius:var(--r-round);
+  background:var(--card);border:1.5px solid var(--line-strong);z-index:2}
+.g-top{display:flex;align-items:center;gap:6px}
+.g-idx{font:600 10px/1 Consolas,monospace;color:var(--brand);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:var(--r-4);padding:3px 4px;font-style:normal}
+.g-name{font-size:var(--fs-13);font-weight:600;white-space:nowrap}
+.g-delta{margin-left:auto;font-size:var(--fs-17);font-weight:var(--num-weight);letter-spacing:var(--num-track);font-variant-numeric:tabular-nums;line-height:1;color:var(--ink)}
+.g-feat{font-size:var(--fs-11);line-height:1.45;color:var(--sub);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.g-meter{margin-top:auto;display:flex;flex-direction:column;gap:4px}
+.g-bar{height:4px;border-radius:2px;background:var(--track);overflow:hidden}
+.g-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--brand),var(--accent))}
+.g-note{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--sub);font-variant-numeric:tabular-nums}
+.gate:hover,.gate:focus-visible,.gate[aria-pressed="true"]{border-color:var(--brand);box-shadow:0 0 0 3px var(--accent-soft);transform:translateX(-50%) translateY(-1px)}
+.gate:hover::after,.gate:focus-visible::after,.gate[aria-pressed="true"]::after{background:var(--brand)}
+.gate:hover::before,.gate:focus-visible::before,.gate[aria-pressed="true"]::before{border-color:var(--brand);background:var(--brand)}
+/* 出口卡：深色品牌面 */
+.outlet{position:absolute;right:0;top:0;bottom:0;width:max(13%,150px);display:flex;flex-direction:column;justify-content:center;gap:2px;
+  padding:10px 14px;border-radius:var(--r-10);color:#fff;
+  background:linear-gradient(160deg,var(--brand-top-2),var(--brand-top));box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.outlet .lb{font:600 10px/1 Consolas,monospace;letter-spacing:.09em;color:var(--brand-sub)}
+.outlet .nm{font-size:var(--fs-26);font-weight:var(--num-weight);letter-spacing:-.025em;font-variant-numeric:tabular-nums;line-height:1.2}
+.outlet .sub{font-size:10px;color:var(--brand-sub);margin-top:2px}
+.outlet .sub b{color:var(--core-p0);font-weight:600}
+/* 仪表井：页面里唯一的暗色区域（内阴影+顶部高光，不发光） */
+.well-wrap{perspective:1600px}
+.well{position:relative;height:clamp(290px,35vh,390px);border-radius:var(--r-10);overflow:hidden;border:1px solid var(--well-border);
+  background:radial-gradient(120% 95% at 50% 50%,var(--core-bg-2) 0%,var(--core-bg) 74%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),inset 0 24px 70px rgba(0,0,0,.5),0 2px 12px rgba(8,14,22,.28);
+  transform-style:preserve-3d;transition:transform 420ms var(--ease);will-change:transform}
+.well canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;inset:0;pointer-events:none}
+.brk{position:absolute;width:13px;height:13px;border:1px solid var(--core-accent);opacity:.6}
+.brk.tl{left:8px;top:8px;border-right:0;border-bottom:0}.brk.tr{right:8px;top:8px;border-left:0;border-bottom:0}
+.brk.bl{left:8px;bottom:8px;border-right:0;border-top:0}.brk.br{right:8px;bottom:8px;border-left:0;border-top:0}
+.edge{position:absolute;top:14px;display:flex;align-items:center;gap:6px;font:600 10px/1 Consolas,monospace;letter-spacing:.1em;color:var(--core-line)}
+.edge.in{left:18px}.edge.out{right:18px}
+.edge b{color:var(--core-accent);font-weight:600}
+.legend{position:absolute;left:18px;bottom:14px;display:flex;gap:14px;flex-wrap:wrap;font-size:var(--fs-11);color:var(--core-noise)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:2px;border-radius:1px;display:inline-block}
+.legend i.dot{width:6px;height:6px;border-radius:var(--r-round)}
+.readout{position:absolute;right:18px;bottom:14px;font:600 10px/1 Consolas,monospace;letter-spacing:.08em;color:var(--core-line)}
+.sp-note{margin-top:10px;font-size:var(--fs-11);color:var(--sub);line-height:1.6}
+.sp-details{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.sp-details summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px}
+.sp-details summary::-webkit-details-marker{display:none}
+.sp-details summary::before{content:"";width:0;height:0;border-left:5px solid var(--undone);border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform var(--dur-1)}
+.sp-details[open] summary::before{transform:rotate(90deg)}
 /* ---- 动效守卫：偏好减少动态时全部动画/过渡立即到位 ---- */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}
@@ -616,9 +670,61 @@ button.prefill:hover{color:var(--prefill-ink)}
 
 <!-- ============ 事件看板 ============ -->
 <section v-if="tab==='events'">
-  <!-- P7 两栏：左=现有看板主区，右=降噪筛仪表盘侧栏（品牌「筛」母题动效，可收起记忆） -->
-  <div class="events-layout">
-  <div class="events-main">
+  <!-- 极光青·降噪筛面板（页面主视觉）：层卡片中心与筛网中心由渲染器 onLayout 对齐 -->
+  <div class="sp" ref="sievePanel" aria-label="降噪筛实时流水线">
+    <div class="sp-head">
+      <div class="sp-title">
+        <span class="sp-ico" aria-hidden="true">
+          <svg viewBox="0 0 20 20"><path d="M3.5 4.6h13M5.8 8.2h8.4M8 11.8h4"/><path class="dm" d="M10 14.3l2.3 2.3-2.3 2.3-2.3-2.3z"/></svg>
+        </span>
+        <span><b>降噪筛</b><span class="sub">实时流水线 · 批次 #{{batchId||'—'}}<template v-if="curBatch"> · {{curBatch.name}}</template></span></span>
+        <span class="live"><i></i>{{sievePaused?'已暂停':'运行中'}}</span>
+      </div>
+      <div class="sp-flow">
+        <div class="fl"><span>IN · 原始告警</span><b>{{fmt(sv.nRaw)}}</b></div>
+        <svg class="flow-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.8 8h10.4"/><path d="M9.4 4.4L13 8l-3.6 3.6"/></svg>
+        <div class="fl"><span>OUT · 研判队列</span><b>{{fmt(sv.queue)}}</b></div>
+        <div class="fl pill"><span>队列压缩</span><b>{{sv.compressPct}}%</b></div>
+        <button type="button" class="sp-pause" @click="toggleSievePause" :disabled="sieveReduced"
+          :aria-pressed="sievePaused?'true':'false'" :title="sieveReduced?'系统已开启减少动态效果，动效已停用':'暂停/播放筛芯动效'">{{sieveReduced?'已按系统偏好减少动态':(sievePaused?'播放动效':'暂停动效')}}</button>
+      </div>
+    </div>
+    <div class="gate-row">
+      <button v-for="(g,i) in sv.gates" :key="g.id" type="button" class="gate" :aria-pressed="'false'"
+        :aria-label="'高亮 '+g.id+' '+g.name+' 筛层'"
+        @click="pinGate(i)" @mouseenter="hoverGate(i)" @mouseleave="hoverGate(-1)" @focus="hoverGate(i)" @blur="hoverGate(-1)">
+        <span class="g-top"><i class="g-idx">{{g.id}}</i><b class="g-name">{{g.name}}</b><span class="g-delta">{{g.pre}}{{fmt(g.keyNum)}}</span></span>
+        <span class="g-feat">{{g.feat}}</span>
+        <span class="g-meter"><span class="g-bar"><i :style="{width:g.barPct+'%'}"></i></span>
+          <span class="g-note"><span>{{g.dl}} {{fmt(g.keyNum)}} / 入 {{fmt(g.inp)}}</span><span>幸存 {{g.survPct}}%</span></span></span>
+      </button>
+      <div class="outlet">
+        <span class="lb">OUT · 研判队列</span>
+        <span class="nm">{{fmt(sv.queue)}}</span>
+        <span class="sub">待复核 <b>{{fmt(sv.review)}}</b> · 其中 P0 <b>{{fmt(sv.p0)}}</b></span>
+      </div>
+    </div>
+    <div class="well-wrap"><div class="well">
+      <canvas ref="sieveCanvas" aria-hidden="true"></canvas>
+      <div class="hud">
+        <i class="brk tl"></i><i class="brk tr"></i><i class="brk bl"></i><i class="brk br"></i>
+        <span class="edge in">IN <b>原始告警</b></span><span class="edge out">OUT <b>研判队列</b></span>
+        <span class="legend">
+          <span><i style="background:var(--core-noise)"></i>噪声告警</span>
+          <span><i style="background:var(--core-ice)"></i>幸存事件</span>
+          <span><i class="dot" style="background:var(--core-reject)"></i>误报移除</span>
+          <span><i class="dot" style="background:var(--core-p0)"></i>P0</span>
+          <span><i class="dot" style="background:var(--core-p1)"></i>P1</span>
+          <span><i class="dot" style="background:var(--core-p2)"></i>P2</span>
+        </span>
+        <span class="readout">粒子筛除概率 = 真实降噪口径</span>
+      </div>
+    </div></div>
+    <details class="sp-details"><summary class="sub">口径说明</summary>
+      <div class="sp-note">L1 聚合去重按同源 · 同规则 · 时间窗归并；L2 白名单移出 AI 高置信误报；L3 攻击链拼装不丢事件（通过数=入队数）；L4 AI 研判确证待复核 + 待人工 = 需人工复核队列。
+        束流宽度按幸存比例压缩显示，精确数值以层卡片为准；粒子注入速率为演示加速，筛除概率才是真实业务比例。</div>
+    </details>
+  </div>
   <div class="card">
     <div class="ai-sumbar merge" v-if="mergeMode" >
       <b>合并查看</b>
@@ -825,29 +931,6 @@ button.prefill:hover{color:var(--prefill-ink)}
         <span v-else class="sub">无同源关联事件</span></dd>
     </dl>
   </div>
-  </div><!-- /events-main -->
-  <!-- 降噪筛 · 实时流水线侧栏：粒子流量比=真实降噪比例，闸门数字绑定 st/aiEffect 真实统计 -->
-  <aside class="sieve-side" v-show="sieveOpen" aria-label="降噪筛实时流水线面板">
-    <div class="sieve-head">
-      <svg width="18" height="18" viewBox="0 0 26 26" aria-hidden="true" focusable="false">
-        <path d="M3.5 4 H22.5 L19.8 8.2 H6.2 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-        <path d="M6.5 10 H19.5 L16.5 16 H9.5 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-        <path d="M10.8 18.5 H15.2 L13.4 22 H12.6 Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-        <path d="M13 10.4 L15.6 13 L13 15.6 L10.4 13 Z" fill="currentColor"/>
-      </svg>
-      <b>降噪筛 · 实时流水线</b>
-      <button type="button" class="sieve-toggle" @click="toggleSieve" title="收起降噪筛面板（选择已记忆）" aria-label="收起降噪筛面板">»</button>
-    </div>
-    <canvas ref="sieveCanvas" class="sieve-canvas" aria-hidden="true"></canvas>
-    <div class="sieve-caps">
-      <span class="sieve-cap p0">P0 {{fmt(prioN('P0'))}}</span>
-      <span class="sieve-cap p1">P1 {{fmt(prioN('P1'))}}</span>
-      <span class="sieve-cap p2">P2 {{fmt(prioN('P2'))}}</span>
-    </div>
-    <p class="sieve-note">闸门数字为当前批次真实统计：L1 聚合去重 · L2 白名单（AI 误报自动滤除）· L4 AI 研判确证待复核。粒子流量比 = 真实降噪比例，P0 幸存者红色高亮。</p>
-  </aside>
-  <button v-if="!sieveOpen" type="button" class="sieve-expand" @click="toggleSieve" title="展开降噪筛面板" aria-label="展开降噪筛面板">‹ 降噪筛</button>
-  </div><!-- /events-layout -->
 </section>
 
 <!-- ============ 研判模式 ============ -->
@@ -1777,42 +1860,84 @@ setup(){
     if(!batchId.value)return;
     try{Object.assign(aiEffect,await api('/llm/effect?batch_id='+batchId.value));}catch(e){}
   }
-  /* ---------- P7 降噪筛仪表盘侧栏（品牌「筛」母题动效） ----------
-     数据全部来自 st（/stats：n_raw/n_events/dedup_total/by_priority）与 aiEffect（/llm/effect），无假数。
-     渲染逻辑在共用 sieve-funnel.js（screen.html 大屏同源）；本页只负责挂载、数据推送与收起记忆。 */
-  const sieveCanvas=ref(null);
-  const sieveOpen=ref(localStorage.getItem('arpt.sieve')!=='0');
-  let sieve=null;
+  /* ---------- 极光青·降噪筛面板（页面主视觉） ----------
+     数据全部来自 st（/stats）与 aiEffect（/llm/effect），无假数；层卡片中心由渲染器 onLayout 对齐筛网。 */
+  const sieveCanvas=ref(null); const sievePanel=ref(null);
+  let sieve=null, pinnedGate=-1;
+  const sievePaused=ref(false);
+  const sieveReduced=ref(!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches));
   function prioN(p){const r=(st.by_priority||[]).find(x=>x.priority===p);return r?r.n:0;}
-  function sieveData(){
+  const sv=computed(()=>{
     const s=st.summary;
-    return {nRaw:s.n_raw||0,nEvents:s.n_events||0,dedup:s.dedup_total||0,
-      autoFp:aiEffect.auto_fp||0,threat:aiEffect.ai_threat_pending||0,
-      p0:prioN('P0'),p1:prioN('P1'),p2:prioN('P2')};
+    const nRaw=s.n_raw||0, nEvents=s.n_events||0;
+    const dedup=s.dedup_total||0, autoFp=aiEffect.auto_fp||0;
+    const queue=Math.max(0,nEvents-autoFp);
+    const review=(aiEffect.ai_threat_pending||0)+(aiEffect.human_pending||0);
+    const p0=prioN('P0'),p1=prioN('P1'),p2=prioN('P2');
+    const compressPct=nRaw>0?(100*(1-queue/nRaw)).toFixed(1):'0.0';   /* 保留 1 位小数（98.6 不滚成 99） */
+    const gates=[
+      {id:'L1',name:'聚合去重',feat:'同源同规则时间窗归并，重复告警合并为事件',inp:nRaw,out:nEvents,pre:'−',keyNum:dedup,dl:'滤除'},
+      {id:'L2',name:'白名单',feat:'AI 高置信误报自动滤除，移出研判队列',inp:nEvents,out:queue,pre:'−',keyNum:autoFp,dl:'滤除'},
+      {id:'L3',name:'攻击链拼装',feat:'跨告警关联成链，分散信号合并为一次攻击',inp:queue,out:queue,pre:'',keyNum:queue,dl:'通过'},
+      {id:'L4',name:'AI 研判',feat:'确证威胁置顶、待人工复核，只留需人工判断的',inp:queue,out:review,pre:'',keyNum:review,dl:'待复核'}
+    ].map(g=>{const pct=Math.min(100,g.inp>0?g.out/g.inp*100:100);
+      return {...g,barPct:Math.max(1.5,Math.min(100,pct)),survPct:pct.toFixed(1)};});
+    return {nRaw,nEvents,dedup,autoFp,queue,review,p0,p1,p2,compressPct,gates};
+  });
+  function hoverGate(i){if(sieve&&pinnedGate<0)sieve.highlight(i);}
+  function syncGatePressed(){
+    const els=sievePanel.value?sievePanel.value.querySelectorAll('.gate'):[];
+    els.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===pinnedGate)));
   }
-  function sievePalette(){ /* 从 .events-layout 局部 --sp-* 令牌读取，JS 无色值字面量 */
-    const cs=getComputedStyle(sieveCanvas.value.closest('.events-layout')||sieveCanvas.value);
-    const g=n=>cs.getPropertyValue(n).trim();
-    return {bg:g('--sp-bg'),line:g('--sp-line'),ink:g('--sp-ink'),sub:g('--sp-sub'),
-      accent:g('--sp-accent'),p0:g('--sp-p0'),p1:g('--sp-p1'),p2:g('--sp-p2')};
+  function pinGate(i){
+    pinnedGate=(pinnedGate===i)?-1:i;
+    syncGatePressed();
+    if(sieve)sieve.highlight(pinnedGate);
   }
-  function toggleSieve(){
-    sieveOpen.value=!sieveOpen.value;
-    localStorage.setItem('arpt.sieve',sieveOpen.value?'1':'0');
+  function toggleSievePause(){
+    if(!sieve||sieveReduced.value)return;
+    const p=!sievePaused.value;
+    sievePaused.value=p;
+    sieve.setPaused(p);
   }
-  /* 挂载时机：进入事件看板/展开侧栏/切换批次。批次切换若 stats 还是旧批次则补拉（闸门数字与当前批次同口径） */
-  watch([tab,sieveOpen,batchId],async()=>{
-    if(tab.value!=='events'||!sieveOpen.value)return;
-    if(stBatch!==batchId.value)await loadStats();
-    await nextTick();
-    if(!sieveCanvas.value)return;
-    if(!sieve||sieve.el!==sieveCanvas.value){
-      if(sieve)sieve.destroy();
-      sieve=initSieve(sieveCanvas.value,{palette:sievePalette()});
-    }
-    sieve.update(sieveData());
+  /* 3D 视差：鼠标在面板内移动时仪表井透视倾斜（暂停与 reduced-motion 下不启用） */
+  function bindTilt(){
+    const root=sievePanel.value, well=root&&root.querySelector('.well');
+    if(!root||!well||sieveReduced.value)return;
+    root.addEventListener('mousemove',function(e){
+      if(sievePaused.value)return;
+      const r=well.getBoundingClientRect();if(!r.width)return;
+      const px=(e.clientX-r.left)/r.width-.5,py=(e.clientY-r.top)/r.height-.5;
+      well.style.transform='rotateY('+(px*5).toFixed(2)+'deg) rotateX('+(-py*3.5).toFixed(2)+'deg)';
+    });
+    root.addEventListener('mouseleave',function(){well.style.transform='';});
+  }
+  function mountSieve(){
+    if(tab.value!=='events')return;
+    nextTick(()=>{
+      if(!sieveCanvas.value)return;
+      if(!sieve||sieve.el!==sieveCanvas.value){
+        if(sieve)sieve.destroy();
+        sieve=initSieve(sieveCanvas.value,{onLayout:function(xs){
+          /* 层卡片中心 = 筛网中心（xs 为画布未缩放布局像素，与 gate-row 坐标系重合） */
+          const els=sievePanel.value?sievePanel.value.querySelectorAll('.gate'):[];
+          els.forEach(function(b,i){if(xs[i]!=null)b.style.left=xs[i]+'px';});
+        }});
+        bindTilt();
+        syncGatePressed();
+      }
+      sieve.update({nRaw:sv.value.nRaw,nEvents:sv.value.nEvents,dedup:sv.value.dedup,
+        autoFp:sv.value.autoFp,p0:sv.value.p0,p1:sv.value.p1,p2:sv.value.p2,queue:sv.value.queue});
+    });
+  }
+  watch([tab,batchId],async()=>{
+    if(tab.value!=='events')return;
+    if(stBatch!==batchId.value)await loadStats();   /* 批次切换补拉统计（闸门数字与当前批次同口径） */
+    mountSieve();
   },{flush:'post'});
-  watch(sieveData,d=>{if(sieve&&sieve.el===sieveCanvas.value)sieve.update(d);});
+  watch(sv,()=>{if(sieve&&sieve.el===sieveCanvas.value)
+    sieve.update({nRaw:sv.value.nRaw,nEvents:sv.value.nEvents,dedup:sv.value.dedup,
+      autoFp:sv.value.autoFp,p0:sv.value.p0,p1:sv.value.p1,p2:sv.value.p2,queue:sv.value.queue});});
   /* v1.5：批量 AI 研判触发（v1.4 只有接口没入口——效果为 0 的根因） */
   const aiBatchBusy=ref(false); const aiBatchJob=ref(null); let aiBatchTimer=null;  async function llmBatchRun(scope){
     if(aiBatchBusy.value){toast('已有批量任务在跑，等它完成','warn');return;}
@@ -2675,7 +2800,7 @@ setup(){
     evExpanded,toggleEvExpand,
     judge,doUndo,undoAvail,
     llmTag,srcFold,aiEffect,loadAiEffect,aiStateBadge,ovLoading,ovErr,stLoaded,evLoading,evErr,
-    sieveCanvas,sieveOpen,toggleSieve,prioN,
+    sieveCanvas,sievePanel,sv,hoverGate,pinGate,toggleSievePause,sievePaused,sieveReduced,
     chainQ,chainAll,chainGroups,chainExpanded,toggleChainGroup,chainOpen,
     triLlmTag,triPrefill,triLlmStage,triLlmExercise,
     triQueue,triPos,triExpand,triPrioOverride,helpOpen,triDone,triTotal,triCard,triPct,triJudge,triGrade,tcardBox,

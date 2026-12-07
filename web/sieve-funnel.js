@@ -1,283 +1,280 @@
-/* ============ Alert Sieve 降噪筛漏斗渲染器（共用） ============
-   index.html 事件看板侧栏 与 screen.html 大屏面板 共用同一套绘制逻辑（参数化尺寸+调色板）。
-   动效=功能的可视化：粒子流量比映射真实降噪比例（L1 聚合去重 / L2 白名单=AI 误报自动滤除 /
-   L3 攻击链拼装通过 / L4 AI 研判），闸门标注真实筛选数（数字滚动），底部汇成 P0/P1/P2 输出条。
-   无障碍硬要求：prefers-reduced-motion: reduce 时粒子动画停止，退化为静态分层条形图（每层宽度=数量比例）。
-   性能：单 canvas、粒子上限 120、document.hidden 自动暂停、面板离屏跳过绘制、宽度/数字缓动跟随真实数据。
-   颜色无字面量：palette 由宿主页面从 CSS 令牌解析后传入（index 用 .events-layout 局部 --sp-*，screen 用 :root）。 */
-(function (global) {
-'use strict';
-var MAXP = 120;                     /* 粒子上限 */
-var NG = 4;                         /* 筛网闸门数 */
-var PADX = 14, TOPZ = 30, OUTZ = 30;
-
-function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
-function lerp(a, b, t) { return a + (b - a) * t; }
-function fmtN(n) { return Math.round(n || 0).toLocaleString('en-US'); }
-/* 层宽比例：面积感近似（开方压缩），下限 0.34 防止漏斗收成细缝 */
-function frac(count, base) { return base > 0 ? clamp(Math.sqrt(count / base), 0.34, 1) : 1; }
-
-function initSieve(canvas, opts) {
-  var pal = (opts && opts.palette) || {};
-  var ctx = canvas.getContext('2d');
-  var mq = global.matchMedia ? global.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  var reduced = !!(mq && mq.matches);
-  var data = null;
-  /* 闸门滚动数字：disp=当前显示值，tgt=真实目标值 */
-  var disp = { raw: 0, l1: 0, l2: 0, l3: 0, l4: 0 };
-  var tgt = { raw: 0, l1: 0, l2: 0, l3: 0, l4: 0 };
-  var fcur = [1, 1, 1, 1, 1];       /* 各层漏斗宽度比例（缓动跟随真实比例） */
-  var particles = [];
-  var raf = 0, last = 0, spawnAcc = 0, glowT = 0, outGlow = 0;
-  var w = 0, h = 0, dpr = 1, ro = null, dead = false;
-
-  var GATES = [
-    function (v) { return 'L1 聚合 −' + fmtN(v); },
-    function (v) { return 'L2 白名单 −' + fmtN(v); },
-    function (v) { return 'L3 攻击链拼装 通过' + fmtN(v); },
-    function (v) { return 'L4 AI研判 确证' + fmtN(v); }
-  ];
-
-  /* ---- 几何：yTop→barY 之间 4 道闸门均分，宽度按 stage 比例分段线性插值 ---- */
-  function geo() {
-    var yTop = TOPZ, yBot = h - OUTZ, region = Math.max(40, yBot - yTop);
-    var ys = [];
-    for (var i = 0; i < NG; i++) ys.push(yTop + region * (i + 1) / (NG + 1));
-    return { yTop: yTop, barY: yBot + 8, ys: ys, W: Math.max(60, w - PADX * 2), cx: w / 2 };
+/* ============ Alert Sieve 降噪筛芯渲染器 v3（共用） ============
+   来源：docs/demo-sieve-v3.html 同款实现（真透视圆筒筛网 + 前后遮挡 + 业务比例筛除）。
+   接口与旧版兼容：initSieve(canvas,opts) → {el,update,highlight,setPaused,refresh,destroy}。
+   update({nRaw,nEvents,dedup,autoFp,p0,p1,p2,queue}) —— 缺 queue 时自行推导 queue=nEvents-autoFp。
+   四条硬约束：
+   1. canvas 只画图形、不画文字—— 文字与数字全部由 DOM 承载。
+   2. 颜色只从页面令牌 --core-* 读取（getComputedStyle 十六进制转 rgb），渲染器无颜色字面量。
+   3. 3D 感来自真实遮挡：后半筛网 → 粒子按景深排序 → 前半筛网。
+   4. reduced-motion / 手动暂停 / 离屏 / 后台标签页任一成立即停止重绘，退化静态结构图（固定种子）。 */
+function initSieve(canvas,opts){
+  var o=opts||{},onLayout=o.onLayout||function(){};
+  var ctx=canvas.getContext("2d");
+  var mq=window.matchMedia?window.matchMedia("(prefers-reduced-motion: reduce)"):null;
+  var reduced=!!(mq&&mq.matches),paused=false,dead=false,inView=true,data=null;
+  var W=0,H=0,dpr=1,G=null,parts=[],ripples=[],lastRip=[-9,-9,-9,-9];
+  var fcur=[1,1,1,1,1],spawnAcc=0,t=0,last=0,raf=0,outPulse=0,hi=-1;
+  var DISC=[.16,.36,.56,.76],K=.24,MAX=360,BEAM=.74;
+  var KEYS=["line","accent","noise","ice","reject","p0","p1","p2"],pal={};
+  function clamp(v,a,b){return v<a?a:v>b?b:v;}
+  function lerp(a,b,k){return a+(b-a)*k;}
+  function col(k,a){var c=pal[k]||[255,255,255];return "rgba("+c[0]+","+c[1]+","+c[2]+","+a+")";}
+  function readPalette(){
+    var cs=getComputedStyle(document.documentElement);
+    KEYS.forEach(function(k){var h=cs.getPropertyValue("--core-"+k).trim(),v=parseInt(h.slice(1),16);
+      pal[k]=isNaN(v)?[255,255,255]:[(v>>16)&255,(v>>8)&255,v&255];});
   }
-  function halfW(g, stage) { return g.W * (fcur[stage] || 1) / 2; }
-  function halfAtY(g, y) {
-    var st = [[g.yTop, 0], [g.ys[0], 1], [g.ys[1], 2], [g.ys[2], 3], [g.ys[3], 4], [g.barY, 4]];
-    if (y <= g.yTop) return halfW(g, 0);
-    for (var i = 0; i < st.length - 1; i++) {
-      if (y <= st[i + 1][0]) {
-        var t = (y - st[i][0]) / Math.max(1, st[i + 1][0] - st[i][0]);
-        return halfW(g, st[i][1]) * (1 - t) + halfW(g, st[i + 1][1]) * t;
+  /* 束流半径：幸存比例^0.3 压缩显示（下限 .25），层间按相对幸存率收窄 */
+  function fracs(){
+    if(!data)return fcur;
+    var a=clamp(Math.pow(data.nEvents/Math.max(1,data.nRaw),.3),.25,1);
+    var b=clamp(a*Math.pow(Math.max(0,data.nEvents-data.autoFp)/Math.max(1,data.nEvents),.3),.25,1);
+    return [1,a,b,b,b];
+  }
+  /* 几何：4 道圆筒筛网等距（x = 16/36/56/76%）；腔体是直筒，束流在筛网之间收窄 */
+  function geo(){
+    var Rmax=Math.min(H*.38,W*.12),g={cy:H*.5,Rmax:Rmax,x:[],R:[],rb:[],th:Math.max(5,Rmax*.09)},i;
+    for(i=0;i<4;i++){g.x.push(W*DISC[i]);g.R.push(Rmax*(1-i*.085));}
+    for(i=0;i<5;i++)g.rb.push(Rmax*BEAM*fcur[i]);
+    return g;
+  }
+  function rbAt(g,x){
+    if(x<=0)return g.rb[0];
+    for(var i=0;i<4;i++){if(x<=g.x[i]){var r0=g.rb[i],r1=g.rb[i+1],x0=i?g.x[i-1]:0;return r0+(r1-r0)*((x-x0)/(g.x[i]-x0));}}
+    return g.rb[4];
+  }
+  function sy(g,p){return g.cy+p.r*rbAt(g,p.x)*Math.sin(p.th);}   /* 屏幕 y：粒子绕轴旋转后的投影 */
+  function dp(p){return p.r*Math.cos(p.th);}                        /* 景深：正 = 靠近观察者 */
+
+  /* ---- 粒子：注入速率只决定"看起来多快"，筛除概率才是业务比例 ---- */
+  function deflect(p,g,i,c){
+    var s=Math.sin(p.th)>=0?1:-1;
+    p.mode=1;p.c=c;p.dt=0;p.dx=p.x;p.dy=sy(g,p);
+    p.tx=g.x[i]+g.th+Math.random()*36-6;
+    p.ty=g.cy+s*g.R[i]*(1.02+Math.random()*.3);
+    if(t-lastRip[i]>.16){lastRip[i]=t;ripples.push({i:i,k:0});}
+  }
+  function gate(p,g){
+    var i=p.st;
+    if(i===0){if(Math.random()<data.dedup/Math.max(1,data.nRaw))deflect(p,g,0,"noise");else p.c="ice";}
+    else if(i===1){if(Math.random()<data.autoFp/Math.max(1,data.nEvents))deflect(p,g,1,"reject");}
+    else if(i===2)p.ch=1;
+    else{var r=Math.random()*data.queue;p.c=r<data.p0?"p0":(r<data.p0+data.p1?"p1":"p2");p.v*=1.3;}
+    p.st++;
+  }
+  function step(dt,g){
+    var V=Math.max(240,W*.28),RATE=Math.min(320,Math.max(160,W*.22)),i,p;
+    spawnAcc+=RATE*dt;
+    while(spawnAcc>=1&&parts.length<MAX){
+      spawnAcc--;
+      parts.push({x:-6-Math.random()*14,r:Math.sqrt(Math.random())*.92,th:Math.random()*Math.PI*2,v:V*(.82+Math.random()*.36),
+        st:0,mode:0,a:0,c:"noise",ch:0,dt:0,dx:0,dy:0,tx:0,ty:0,y:0,_d:0});
+    }
+    if(parts.length>=MAX)spawnAcc=Math.min(spawnAcc,1);
+    for(i=parts.length-1;i>=0;i--){
+      p=parts[i];
+      if(p.mode===1){
+        p.dt+=dt/.5;
+        if(p.dt>=1){parts.splice(i,1);continue;}
+        var e=1-Math.pow(1-p.dt,2);
+        p.x=lerp(p.dx,p.tx,e);p.y=lerp(p.dy,p.ty,e)-Math.sin(p.dt*Math.PI)*5;p.a=.9*(1-p.dt);continue;
       }
+      p.x+=p.v*dt;p.a=Math.min(.9,p.a+dt*4);
+      while(p.st<4&&p.x>=g.x[p.st])gate(p,g);
+      if(p.mode===1){p.y=sy(g,p);continue;}
+      p.y=sy(g,p);
+      if(p.x>W-40)p.a=Math.min(p.a,.9*(W-p.x)/40);
+      if(p.x>=W-4){if(outPulse<.5)outPulse=1;parts.splice(i,1);continue;}
     }
-    return halfW(g, 4);
-  }
-  function targetFracs() {
-    if (!data) return fcur;
-    var raw = Math.max(1, data.nRaw);
-    var afterWl = Math.max(0, data.nEvents - data.autoFp);
-    return [1, frac(data.nEvents, raw), frac(afterWl, raw), frac(afterWl, raw), frac(afterWl, raw)];
+    outPulse=Math.max(0,outPulse-dt*2.2);
+    for(i=ripples.length-1;i>=0;i--){ripples[i].k+=dt/.6;if(ripples[i].k>=1)ripples.splice(i,1);}
   }
 
-  function resize() {
-    var nw = canvas.clientWidth, nh = canvas.clientHeight;
-    if (!nw || !nh) return;
-    dpr = global.devicePixelRatio || 1;
-    var bw = Math.round(nw * dpr), bh = Math.round(nh * dpr);
-    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
-    w = nw; h = nh;
-    if (reduced) drawStatic();
+  /* ---- 绘制 ---- */
+  function chamber(g){
+    var i,x,gr=ctx.createLinearGradient(0,g.cy-g.Rmax,0,g.cy+g.Rmax);
+    gr.addColorStop(0,col("accent",0));gr.addColorStop(.5,col("accent",.045));gr.addColorStop(1,col("accent",0));
+    ctx.fillStyle=gr;ctx.fillRect(0,g.cy-g.Rmax,W,g.Rmax*2);
+    ctx.strokeStyle=col("line",.5);ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(0,g.cy-g.Rmax);ctx.lineTo(W,g.cy-g.Rmax);ctx.moveTo(0,g.cy+g.Rmax);ctx.lineTo(W,g.cy+g.Rmax);ctx.stroke();
+    /* 底部刻度尺：仪器感，不发光 */
+    ctx.strokeStyle=col("line",.3);ctx.beginPath();
+    for(x=20;x<W-10;x+=26){var lg=((x-20)/26)%5===0;ctx.moveTo(x,g.cy+g.Rmax);ctx.lineTo(x,g.cy+g.Rmax+(lg?6:3));}
+    ctx.stroke();
+    /* 筛网位置导引线 */
+    ctx.setLineDash([1,5]);ctx.strokeStyle=col("line",.2);
+    for(i=0;i<4;i++){ctx.beginPath();ctx.moveTo(g.x[i],g.cy-g.Rmax);ctx.lineTo(g.x[i],g.cy+g.Rmax);ctx.stroke();}
+    ctx.setLineDash([]);
+    ctx.setLineDash([2,7]);ctx.strokeStyle=col("accent",.24);ctx.beginPath();ctx.moveTo(0,g.cy);ctx.lineTo(W,g.cy);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle=col("accent",.35);ctx.fillRect(0,g.cy-g.Rmax,2,g.Rmax*2);
   }
-
-  /* ---- 粒子：生成率∝n_raw，闸门按真实过滤比例随机消散，幸存者优先级着色 ---- */
-  function spawn(g) {
-    particles.push({ x: g.cx + (Math.random() - 0.5) * g.W * 0.9, y: g.yTop - 4,
-      v: 85 + Math.random() * 55, a: 0.95, s: 2.2, gate: 0, dying: false, c: pal.accent });
+  /* 信号束：L1 之后沿轴心的净流（宽度=束流半径），上下沿细亮线让它读作"玻璃管" */
+  function beam(g){
+    var gr=ctx.createLinearGradient(g.x[0],0,W,0),a=g.rb[1],b=g.rb[2],c=g.rb[4];
+    gr.addColorStop(0,col("accent",.03));gr.addColorStop(.82,col("accent",.15));gr.addColorStop(1,col("accent",.04));
+    ctx.fillStyle=gr;ctx.beginPath();
+    ctx.moveTo(g.x[0],g.cy-a);ctx.lineTo(g.x[1],g.cy-b);ctx.lineTo(g.x[2],g.cy-b);ctx.lineTo(g.x[3],g.cy-c);ctx.lineTo(W-18,g.cy-c);
+    ctx.lineTo(W-18,g.cy+c);ctx.lineTo(g.x[3],g.cy+c);ctx.lineTo(g.x[2],g.cy+b);ctx.lineTo(g.x[1],g.cy+b);ctx.lineTo(g.x[0],g.cy+a);
+    ctx.closePath();ctx.fill();
+    ctx.strokeStyle=col("accent",.26);ctx.lineWidth=1;ctx.beginPath();
+    ctx.moveTo(g.x[0],g.cy-a);ctx.lineTo(g.x[1],g.cy-b);ctx.lineTo(g.x[2],g.cy-b);ctx.lineTo(g.x[3],g.cy-c);ctx.lineTo(W-18,g.cy-c);
+    ctx.moveTo(g.x[0],g.cy+a);ctx.lineTo(g.x[1],g.cy+b);ctx.lineTo(g.x[2],g.cy+b);ctx.lineTo(g.x[3],g.cy+c);ctx.lineTo(W-18,g.cy+c);ctx.stroke();
+    /* 流动虚线：粒子稀疏时也能看出流向 */
+    ctx.setLineDash([10,22]);ctx.lineDashOffset=-t*70;ctx.strokeStyle=col("accent",.5);ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(g.x[0],g.cy);ctx.lineTo(W-18,g.cy);ctx.stroke();ctx.setLineDash([]);ctx.lineDashOffset=0;
   }
-  function assignPriority(p) {
-    var tot = (data.p0 || 0) + (data.p1 || 0) + (data.p2 || 0);
-    if (tot <= 0) return;
-    var r = Math.random() * tot;
-    if (r < data.p0) { p.c = pal.p0; }
-    else if (r < data.p0 + data.p1) { p.c = pal.p1; }
-    else { p.c = pal.p2; }
-  }
-  function step(dt) {
-    var g = geo();
-    if (data.nRaw > 0) {
-      spawnAcc += clamp(2 + data.nRaw / 4000, 3, 10) * dt;   /* 流量比∝原始告警量，封顶 */
-      while (spawnAcc >= 1 && particles.length < MAXP) { spawnAcc--; spawn(g); }
-      if (particles.length >= MAXP) spawnAcc = Math.min(spawnAcc, 1);
-    }
-    for (var i = particles.length - 1; i >= 0; i--) {
-      var p = particles[i];
-      p.y += p.v * dt;
-      while (p.gate < NG && p.y >= g.ys[p.gate]) {
-        if (p.gate === 0 && Math.random() < data.dedup / Math.max(1, data.nRaw)) p.dying = true;
-        else if (p.gate === 1 && Math.random() < data.autoFp / Math.max(1, data.nEvents)) p.dying = true;
-        else if (p.gate === NG - 1) assignPriority(p);
-        p.gate++;
-      }
-      if (p.dying) { p.a -= dt * 2.4; p.s = Math.max(0.6, p.s - dt * 1.5); }
-      if (p.y >= g.barY) { outGlow = Math.min(1, outGlow + dt * 4); p.a -= dt * 3; }
-      if (p.a <= 0) particles.splice(i, 1);
-    }
-    outGlow = Math.max(0, outGlow - dt * 0.8);
-  }
-
-  function draw() {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (!data) return;
-    var g = geo();
-    /* 顶部：原始告警涌入（真实数字滚动） */
-    ctx.font = '11px Consolas,"Microsoft YaHei",monospace';
-    ctx.textAlign = 'center'; ctx.fillStyle = pal.sub;
-    ctx.fillText('原始告警 ' + fmtN(disp.raw), g.cx, 14);
-    /* 漏斗壁（两道折线，宽度=各层幸存比例） */
-    ctx.strokeStyle = pal.line; ctx.lineWidth = 1.5; ctx.setLineDash([]);
-    [g.cx - halfW(g, 0), g.cx + halfW(g, 0)].forEach(function (x0, side) {
-      ctx.beginPath(); ctx.moveTo(x0, g.yTop);
-      for (var i = 0; i < NG; i++) ctx.lineTo(g.cx + (side ? 1 : -1) * halfW(g, i + 1), g.ys[i]);
-      ctx.lineTo(g.cx + (side ? 1 : -1) * halfW(g, 4), g.barY);
-      ctx.stroke();
-    });
-    /* 闸门：筛网虚线 + 中心发光节点（2s 周期脉冲，逐闸门相位错开）+ 真实筛选数标注 */
-    for (var i = 0; i < NG; i++) {
-      var y = g.ys[i], hw = halfW(g, i + 1);
-      var pulse = 0.4 + 0.4 * Math.sin(glowT * Math.PI - i * 1.1);
-      ctx.setLineDash([3, 4]); ctx.strokeStyle = pal.line; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(g.cx - hw, y); ctx.lineTo(g.cx + hw, y); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.save();
-      ctx.globalAlpha = pulse;
-      ctx.shadowColor = pal.accent; ctx.shadowBlur = 10 * pulse;
-      ctx.fillStyle = pal.accent;
+  /* 圆筒筛网：前半（近端，亮）与后半（远端，暗）分开画，中间夹粒子 → 真实遮挡 */
+  function ring(g,i,front,anim){
+    var x=g.x[i],x2=x+g.th,R=g.R[i],rx=R*K,cy=g.cy,act=(hi===i),m=act?1.6:1,j,a,c,s;
+    ctx.lineWidth=1;
+    if(!front){
+      ctx.strokeStyle=col("line",.20*m);ctx.beginPath();ctx.ellipse(x,cy,rx,R,0,Math.PI/2,Math.PI*1.5);ctx.stroke();
+      ctx.strokeStyle=col("line",.11*m);ctx.beginPath();ctx.ellipse(x2,cy,rx,R,0,Math.PI/2,Math.PI*1.5);ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(g.cx, y - 5); ctx.lineTo(g.cx + 5, y); ctx.lineTo(g.cx, y + 5); ctx.lineTo(g.cx - 5, y);
-      ctx.closePath(); ctx.fill();
-      ctx.restore();
-      ctx.textAlign = 'right'; ctx.fillStyle = pal.ink;
-      ctx.fillText(GATES[i](disp['l' + (i + 1)]), w - PADX + 8, y - 6);
+      for(j=0;j<10;j++){a=Math.PI/2+Math.PI*(j+.5)/10;c=Math.cos(a);s=Math.sin(a);
+        ctx.moveTo(x+rx*.34*c,cy+R*.34*s);ctx.lineTo(x+rx*c,cy+R*s);}
+      ctx.strokeStyle=col("line",.11*m);ctx.stroke();
+      ctx.strokeStyle=col("line",.22*m);ctx.beginPath();
+      ctx.moveTo(x,cy-R);ctx.lineTo(x2,cy-R);ctx.moveTo(x,cy+R);ctx.lineTo(x2,cy+R);ctx.stroke();
+      return;
     }
-    /* 底部输出条：P0/P1/P2 三段（宽度=真实计数占比），P0 段微光 */
-    var tot = (data.p0 || 0) + (data.p1 || 0) + (data.p2 || 0);
-    var bw = halfW(g, 4) * 2, bx = g.cx - bw / 2, by = g.barY;
-    if (tot > 0) {
-      var seq = [['p0', data.p0], ['p1', data.p1], ['p2', data.p2]];
-      var ox = bx;
-      ctx.save();
-      if (outGlow > 0) { ctx.shadowColor = pal.accent; ctx.shadowBlur = 12 * outGlow; }
-      seq.forEach(function (sg) {
-        var sw = bw * (sg[1] / tot);
-        if (sw > 0.5) { ctx.fillStyle = pal[sg[0]]; ctx.fillRect(ox, by, sw, 10); }
-        ox += sw;
-      });
-      ctx.restore();
-      /* 段内短标签（段宽足够才放，不遮挡） */
-      ox = bx;
-      ctx.font = '10px Consolas,"Microsoft YaHei",monospace'; ctx.textAlign = 'center';
-      seq.forEach(function (sg) {
-        var sw = bw * (sg[1] / tot);
-        if (sw >= 30) { ctx.fillStyle = pal[sg[0]]; ctx.fillText(sg[0].toUpperCase(), ox + sw / 2, by + 20); }
-        ox += sw;
-      });
+    ctx.strokeStyle=col("line",.40*m);ctx.beginPath();ctx.ellipse(x,cy,rx,R,0,-Math.PI/2,Math.PI/2);ctx.stroke();
+    ctx.strokeStyle=col("line",.26*m);ctx.beginPath();ctx.ellipse(x2,cy,rx,R,0,-Math.PI/2,Math.PI/2);ctx.stroke();
+    ctx.beginPath();
+    for(j=0;j<10;j++){a=-Math.PI/2+Math.PI*(j+.5)/10;c=Math.cos(a);s=Math.sin(a);
+      ctx.moveTo(x+rx*.34*c,cy+R*.34*s);ctx.lineTo(x+rx*c,cy+R*s);}
+    ctx.strokeStyle=col("line",.28*m);ctx.stroke();
+    ctx.beginPath();ctx.ellipse(x,cy,rx*.68,R*.68,0,-Math.PI/2,Math.PI/2);ctx.stroke();
+    ctx.beginPath();ctx.ellipse(x,cy,rx*.34,R*.34,0,-Math.PI/2,Math.PI/2);ctx.stroke();
+    /* 近端前缘：强调色亮边 */
+    ctx.strokeStyle=col("accent",act?1:.82);ctx.lineWidth=act?2.2:1.4;
+    ctx.beginPath();ctx.ellipse(x2,cy,rx,R,0,-Math.PI/2,Math.PI/2);ctx.stroke();
+    /* 镜面高光弧 */
+    ctx.strokeStyle=col("ice",act?.5:.26);ctx.lineWidth=1;
+    ctx.beginPath();ctx.ellipse(x2,cy,rx,R,0,-Math.PI*.30,Math.PI*.06);ctx.stroke();
+    /* 轴心毂 */
+    ctx.strokeStyle=col("accent",.85);ctx.lineWidth=1.3;ctx.beginPath();ctx.ellipse(x,cy,rx*.12,R*.12,0,0,Math.PI*2);ctx.stroke();
+    /* 外缘刻度 */
+    ctx.strokeStyle=col("line",act?.85:.5);ctx.beginPath();
+    for(j=0;j<24;j++){a=j/24*Math.PI*2;c=Math.cos(a);s=Math.sin(a);
+      ctx.moveTo(x2+rx*c,cy+R*s);ctx.lineTo(x2+rx*1.09*c,cy+R*1.09*s);}
+    ctx.stroke();
+    if(!anim)return;
+    /* 沿前缘运行的扫描亮点 */
+    var ph=t*1.4+i*1.25,px=x2+rx*Math.cos(ph),py=cy+R*Math.sin(ph);
+    ctx.lineCap="round";
+    ctx.strokeStyle=col("accent",.16);ctx.lineWidth=4;ctx.beginPath();ctx.ellipse(x2,cy,rx,R,0,ph-.9,ph);ctx.stroke();
+    ctx.strokeStyle=col("accent",.95);ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(x2,cy,rx,R,0,ph-.26,ph);ctx.stroke();
+    ctx.fillStyle=col("accent",.2);ctx.beginPath();ctx.arc(px,py,7,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=col("accent",1);ctx.beginPath();ctx.arc(px,py,2.2,0,Math.PI*2);ctx.fill();
+  }
+  function drawParts(g,list){
+    var i,j,p,order=list.slice();
+    for(i=0;i<order.length;i++)order[i]._d=order[i].mode===1?0:dp(order[i]);
+    order.sort(function(a,b){return a._d-b._d;});
+    ctx.lineCap="round";
+    for(i=0;i<order.length;i++){
+      p=order[i];
+      var a=p.a*(.55+.45*((p._d+1)/2)),y=p.y;
+      if(p.mode===1){ctx.fillStyle=col(p.c,a*.85);ctx.beginPath();ctx.arc(p.x,y,1.5,0,Math.PI*2);ctx.fill();continue;}
+      if(p.c==="noise"){ctx.strokeStyle=col("noise",a*.85);ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(p.x-10,y);ctx.lineTo(p.x,y);ctx.stroke();continue;}
+      ctx.strokeStyle=col(p.c,a);ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p.x-14,y);ctx.lineTo(p.x,y);ctx.stroke();
+      ctx.fillStyle=col(p.c,a*.16);ctx.beginPath();ctx.arc(p.x,y,6,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=col(p.c,a);ctx.beginPath();ctx.arc(p.x,y,1.9,0,Math.PI*2);ctx.fill();
     }
-    /* 粒子（P0 幸存者红色高亮辉光） */
-    particles.forEach(function (p) {
-      ctx.globalAlpha = clamp(p.a, 0, 1);
-      if (p.c === pal.p0) { ctx.shadowColor = pal.p0; ctx.shadowBlur = 7; }
-      else ctx.shadowBlur = 0;
-      ctx.fillStyle = p.c;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
-    });
-    ctx.globalAlpha = 1;
+    /* L3：幸存粒子连线成链 */
+    ctx.strokeStyle=col("accent",.4);ctx.lineWidth=1;
+    for(i=0;i<order.length;i++)for(j=i+1;j<order.length;j++){var A=order[i],B=order[j];
+      if(A.ch&&B.ch&&A.mode===0&&B.mode===0&&Math.abs(A.x-B.x)<80&&Math.abs(A.y-B.y)<60){
+        ctx.globalAlpha=Math.min(A.a,B.a);ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();}}
+    ctx.globalAlpha=1;
   }
-
-  /* ---- 静态替代（reduced-motion）：分层条形图，每层宽度=数量比例 ---- */
-  function drawStatic() {
-    if (!data || !w || !h) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    var afterWl = Math.max(0, data.nEvents - data.autoFp);
-    var rows = [
-      ['原始涌入', data.nRaw, pal.accent],
-      ['L1 聚合后', data.nEvents, pal.accent],
-      ['L2 白名单后', afterWl, pal.accent],
-      ['输出队列', (data.p0 || 0) + (data.p1 || 0) + (data.p2 || 0), pal.accent]
-    ];
-    var maxv = Math.max(1, rows[0][1]);
-    var y = 12, lh = 15, barH = 9;
-    ctx.font = '11px Consolas,"Microsoft YaHei",monospace';
-    rows.forEach(function (r) {
-      ctx.textAlign = 'left'; ctx.fillStyle = pal.sub;
-      ctx.fillText(r[0], PADX, y + lh - 4);
-      ctx.textAlign = 'right'; ctx.fillStyle = pal.ink;
-      ctx.fillText(fmtN(r[1]), w - PADX, y + lh - 4);
-      var bwv = (w - PADX * 2) * clamp(r[1] / maxv, 0, 1);
-      if (bwv > 0) { ctx.fillStyle = r[2]; ctx.globalAlpha = 0.75; ctx.fillRect(PADX, y + lh, bwv, barH); ctx.globalAlpha = 1; }
-      y += lh + barH + 8;
-    });
-    /* 输出段：P0/P1/P2 比例条 + 计数（颜色+文字双编码） */
-    var tot = (data.p0 || 0) + (data.p1 || 0) + (data.p2 || 0);
-    if (tot > 0) {
-      y += 4;
-      ctx.textAlign = 'left'; ctx.fillStyle = pal.sub;
-      ctx.fillText('P0/P1/P2 队列', PADX, y + lh - 4);
-      var bx = PADX, bmax = w - PADX * 2;
-      [['p0', data.p0], ['p1', data.p1], ['p2', data.p2]].forEach(function (sg) {
-        var sw = bmax * (sg[1] / tot);
-        if (sw > 0.5) { ctx.fillStyle = pal[sg[0]]; ctx.fillRect(bx, y + lh, Math.max(1, sw - 2), barH); }
-        if (sw >= 34) {
-          ctx.textAlign = 'left'; ctx.fillStyle = pal[sg[0]];
-          ctx.fillText(sg[0].toUpperCase() + ' ' + fmtN(sg[1]), bx, y + lh + barH + 11);
-        }
-        bx += sw;
-      });
+  function drawRipples(g){
+    ctx.lineWidth=1.4;
+    for(var i=0;i<ripples.length;i++){var r=ripples[i],q=1+.3*r.k;
+      ctx.strokeStyle=col("accent",.3*(1-r.k));ctx.beginPath();ctx.ellipse(g.x[r.i],g.cy,g.R[r.i]*K*q,g.R[r.i]*q,0,0,Math.PI*2);ctx.stroke();}
+  }
+  function drawOutlet(g){
+    var c=g.rb[4],og=ctx.createLinearGradient(W-96,0,W,0),s;
+    og.addColorStop(0,col("accent",0));og.addColorStop(1,col("accent",.10+.32*outPulse));
+    ctx.fillStyle=og;ctx.fillRect(W-96,g.cy-c*1.4,96,c*2.8);
+    var rg=ctx.createRadialGradient(W-16,g.cy,0,W-16,g.cy,26);
+    rg.addColorStop(0,col("accent",.30+.25*outPulse));rg.addColorStop(1,col("accent",0));
+    ctx.fillStyle=rg;ctx.beginPath();ctx.arc(W-16,g.cy,26,0,Math.PI*2);ctx.fill();
+    ctx.save();ctx.translate(W-16,g.cy);ctx.rotate(Math.PI/4);
+    s=5+outPulse*2.5;
+    ctx.fillStyle=col("accent",.22);ctx.fillRect(-s*1.9,-s*1.9,s*3.8,s*3.8);
+    ctx.fillStyle=col("accent",1);ctx.fillRect(-s,-s,s*2,s*2);ctx.restore();
+  }
+  function draw(g){
+    var i;
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+    chamber(g);
+    for(i=0;i<4;i++)ring(g,i,false,false);
+    beam(g);
+    drawParts(g,parts);
+    for(i=0;i<4;i++)ring(g,i,true,true);
+    drawRipples(g);drawOutlet(g);
+  }
+  /* 静态退化图：固定种子生成一批代表性粒子，保证"不动也能读懂流向" */
+  function seedStatic(g){
+    var s=20261207,rd=function(){s=(s*1664525+1013904223)>>>0;return s/4294967296;},arr=[],i,st,x,r,th;
+    for(i=0;i<54;i++){
+      x=rd()*W*.96;r=Math.sqrt(rd())*.9;th=rd()*Math.PI*2;st=0;
+      while(st<4&&x>=g.x[st])st++;
+      arr.push({x:x,r:r,th:th,mode:0,a:.72,c:st===0?"noise":"ice",ch:st>=2?1:0,y:g.cy+r*rbAt(g,x)*Math.sin(th)});
     }
-  }
-
-  /* ---- 主循环 ---- */
-  function frame(ts) {
-    raf = global.requestAnimationFrame(frame);
-    if (dead || reduced) return;                 /* 静态模式不走 rAF 绘制 */
-    if (document.hidden || !canvas.isConnected || !canvas.clientWidth) { last = ts; return; }
-    var dt = Math.min(0.05, (ts - last) / 1000 || 0);
-    last = ts;
-    if (!data) return;
-    var sp = Math.min(1, dt * 5);
-    for (var k in tgt) disp[k] = lerp(disp[k], tgt[k], sp);
-    var ft = targetFracs();
-    for (var i = 0; i < 5; i++) fcur[i] = lerp(fcur[i], ft[i], Math.min(1, dt * 3));
-    glowT += dt;
-    draw();
-    step(dt);
-  }
-
-  /* ---- 对外：update(真实数据) / destroy ---- */
-  function update(d) {
-    data = d;
-    tgt = { raw: d.nRaw, l1: d.dedup, l2: d.autoFp,
-      l3: Math.max(0, d.nEvents - d.autoFp), l4: d.threat };
-    if (reduced) {
-      disp = { raw: d.nRaw, l1: d.dedup, l2: d.autoFp, l3: tgt.l3, l4: d.threat };
-      fcur = targetFracs();
-      resize(); drawStatic();
+    for(i=0;i<14;i++){
+      st=i%2;x=g.x[st]+rd()*40-10;
+      arr.push({x:x,r:1,th:0,mode:1,a:.5,c:st?"reject":"noise",ch:0,y:g.cy+(rd()<.5?-1:1)*g.R[st]*(1.05+rd()*.25)});
     }
+    return arr;
   }
-  if (mq) {
-    var onMq = function () {
-      reduced = !!mq.matches; particles = [];
-      if (reduced) { if (data) { update(data); } }
-      else last = performance.now();
-    };
-    if (mq.addEventListener) mq.addEventListener('change', onMq);
-    else if (mq.addListener) mq.addListener(onMq);
+  function drawStatic(g){
+    var i;
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+    chamber(g);
+    for(i=0;i<4;i++)ring(g,i,false,false);
+    beam(g);
+    drawParts(g,seedStatic(g));
+    for(i=0;i<4;i++)ring(g,i,true,false);
+    drawOutlet(g);
   }
-  if (global.ResizeObserver) {
-    ro = new ResizeObserver(function () { resize(); });
-    ro.observe(canvas.parentElement || canvas);
-  } else global.addEventListener('resize', resize);
 
-  resize();
-  last = performance.now();
-  raf = global.requestAnimationFrame(frame);
-
+  function frame(ts){
+    raf=requestAnimationFrame(frame);
+    if(dead)return;
+    if(reduced||paused||!inView||document.hidden||!W||!H||!data){last=ts;return;}
+    var dt=Math.min(.05,(ts-last)/1000||0);last=ts;
+    var ft=fracs(),i;
+    for(i=0;i<5;i++)fcur[i]=lerp(fcur[i],ft[i],Math.min(1,dt*3));
+    t+=dt;G=geo();draw(G);step(dt,G);
+  }
+  function resize(){
+    var nw=canvas.clientWidth,nh=canvas.clientHeight;if(!nw||!nh)return;
+    /* 计算样式宽度是未取整、未缩放的布局像素：大屏舞台被 transform:scale 后 getBoundingClientRect 会变小，不能用 */
+    var fw=parseFloat(getComputedStyle(canvas).width)||nw,sc=1;
+    try{sc=canvas.getBoundingClientRect().width/fw||1;}catch(e){sc=1;}
+    dpr=Math.min(2.5,(window.devicePixelRatio||1)*sc);W=nw;H=nh;
+    canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+    onLayout(DISC.map(function(d){return fw*d;}));   /* 层卡片中心 = 筛网中心 */
+    if(data&&(reduced||paused)){G=geo();drawStatic(G);}
+  }
+  function rest(){if(data&&W&&H){G=geo();drawStatic(G);}}
+  if(mq){var onMq=function(){reduced=!!mq.matches;parts=[];ripples=[];rest();last=performance.now();};
+    if(mq.addEventListener)mq.addEventListener("change",onMq);else if(mq.addListener)mq.addListener(onMq);}
+  if("IntersectionObserver" in window){new IntersectionObserver(function(en){inView=en[0].isIntersecting;last=performance.now();},{threshold:0}).observe(canvas);}
+  if(window.ResizeObserver){new ResizeObserver(function(){resize();}).observe(canvas.parentElement||canvas);}
+  else window.addEventListener("resize",resize);
+  readPalette();resize();last=performance.now();raf=requestAnimationFrame(frame);
   return {
-    el: canvas,
-    update: update,
-    destroy: function () {
-      dead = true;
-      global.cancelAnimationFrame(raf);
-      if (ro) ro.disconnect();
-    }
+    el:canvas,
+    /* 与现有 sieve-funnel.js 的 update({nRaw,nEvents,dedup,autoFp,p0,p1,p2}) 兼容：缺 queue 时自行推导 */
+    update:function(d){data=d;if(data.queue==null)data.queue=Math.max(0,(d.nEvents||0)-(d.autoFp||0));rest();},
+    highlight:function(i){hi=i;rest();},
+    setPaused:function(b){paused=!!b;parts=[];ripples=[];outPulse=0;rest();last=performance.now();},
+    refresh:function(){readPalette();rest();},
+    destroy:function(){dead=true;cancelAnimationFrame(raf);}
   };
 }
-global.initSieve = initSieve;
-})(window);
+window.initSieve = initSieve;
