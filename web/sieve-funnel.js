@@ -24,12 +24,15 @@ function initSieve(canvas,opts){
     KEYS.forEach(function(k){var h=cs.getPropertyValue("--core-"+k).trim(),v=parseInt(h.slice(1),16);
       pal[k]=isNaN(v)?[255,255,255]:[(v>>16)&255,(v>>8)&255,v&255];});
   }
-  /* 束流半径：幸存比例^0.3 压缩显示（下限 .25），层间按相对幸存率收窄 */
+  /* 束流半径：幸存比例^0.45 压缩显示（下限 .18），再加逐层阶梯收缩——批次 22 实测
+     (45,689→14,399→≈14,399) 在旧 ^0.3+平尾公式下 L2 之后几乎不变；阶梯收缩让
+     逐层收敛肉眼可辨（纯视觉，闸门数字仍是真实业务口径） */
+  var TAPER=[1,.82,.68,.55];
   function fracs(){
     if(!data)return fcur;
-    var a=clamp(Math.pow(data.nEvents/Math.max(1,data.nRaw),.3),.25,1);
-    var b=clamp(a*Math.pow(Math.max(0,data.nEvents-data.autoFp)/Math.max(1,data.nEvents),.3),.25,1);
-    return [1,a,b,b,b];
+    var a=clamp(Math.pow(data.nEvents/Math.max(1,data.nRaw),.45),.18,1);
+    var b=clamp(a*Math.pow(Math.max(0,data.nEvents-data.autoFp)/Math.max(1,data.nEvents),.45),.18,1);
+    return [1,a,b*TAPER[1],b*TAPER[2],b*TAPER[3]];
   }
   /* 几何：4 道圆筒筛网等距（x = 16/36/56/76%）；腔体是直筒，束流在筛网之间收窄 */
   function geo(){
@@ -47,6 +50,8 @@ function initSieve(canvas,opts){
   function dp(p){return p.r*Math.cos(p.th);}                        /* 景深：正 = 靠近观察者 */
 
   /* ---- 粒子：注入速率只决定"看起来多快"，筛除概率才是业务比例 ---- */
+  /* 每层装饰性剔除比例：幸存粒子密度随层递减，配合束流收窄读出"越降越少"（视觉层，不改闸门数字） */
+  var EXTRA=[.22,.2,.15,.3];
   function deflect(p,g,i,c){
     var s=Math.sin(p.th)>=0?1:-1;
     p.mode=1;p.c=c;p.dt=0;p.dx=p.x;p.dy=sy(g,p);
@@ -61,6 +66,7 @@ function initSieve(canvas,opts){
     else if(i===2)p.ch=1;
     else{var r=Math.random()*data.queue;p.c=r<data.p0?"p0":(r<data.p0+data.p1?"p1":"p2");p.v*=1.3;}
     p.st++;
+    if(Math.random()<EXTRA[Math.min(3,i)])deflect(p,g,Math.min(3,i),i%2?"reject":"noise");
   }
   function step(dt,g){
     var V=Math.max(240,W*.28),RATE=Math.min(320,Math.max(160,W*.22)),i,p;
@@ -122,6 +128,11 @@ function initSieve(canvas,opts){
     /* 流动虚线：粒子稀疏时也能看出流向 */
     ctx.setLineDash([10,22]);ctx.lineDashOffset=-t*70;ctx.strokeStyle=col("accent",.5);ctx.lineWidth=1.2;
     ctx.beginPath();ctx.moveTo(g.x[0],g.cy);ctx.lineTo(W-18,g.cy);ctx.stroke();ctx.setLineDash([]);ctx.lineDashOffset=0;
+    /* 层间收窄光带：每道筛网两侧短亮标示意束流在该层变细 */
+    var k;
+    for(k=1;k<4;k++){ctx.strokeStyle=col("accent",.16);ctx.lineWidth=1.6;
+      ctx.beginPath();ctx.moveTo(g.x[k]-2,g.cy-g.rb[k]);ctx.lineTo(g.x[k]+2,g.cy-g.rb[k]);
+      ctx.moveTo(g.x[k]-2,g.cy+g.rb[k]);ctx.lineTo(g.x[k]+2,g.cy+g.rb[k]);ctx.stroke();}
   }
   /* 圆筒筛网：前半（近端，亮）与后半（远端，暗）分开画，中间夹粒子 → 真实遮挡 */
   function ring(g,i,front,anim){
@@ -270,7 +281,8 @@ function initSieve(canvas,opts){
   return {
     el:canvas,
     /* 与现有 sieve-funnel.js 的 update({nRaw,nEvents,dedup,autoFp,p0,p1,p2}) 兼容：缺 queue 时自行推导 */
-    update:function(d){data=d;if(data.queue==null)data.queue=Math.max(0,(d.nEvents||0)-(d.autoFp||0));rest();},
+    update:function(d){data=d;if(data.queue==null)data.queue=Math.max(0,(d.nEvents||0)-(d.autoFp||0));
+      fcur=fracs();rest();},  /* 静态退化（reduced-motion/暂停）也要用收窄后的束流半径，不等首帧 lerp */
     highlight:function(i){hi=i;rest();},
     setPaused:function(b){paused=!!b;parts=[];ripples=[];outPulse=0;rest();last=performance.now();},
     refresh:function(){readPalette();rest();},
