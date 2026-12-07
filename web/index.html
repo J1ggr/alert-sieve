@@ -72,6 +72,8 @@ html[data-theme="dark"]{
   --track:#1E2934;--formula-bg:#0D131A;--kbd-bg:#172029;--kbd-line:#31424F;--tag-plain-bg:#1E2934;
   --ink:#E9EFF5;--sub:#8A9AAB;--ink-inverse:#FFFFFF;
   --brand:#2EE6C5;--focus:#2EE6C5;
+  /* 深底强调软底/描边（demo --signal-soft 语义：透明强调色叠深面） */
+  --accent-soft:rgba(46,230,197,.10);--accent-line:rgba(46,230,197,.28);
   --header-bg:linear-gradient(180deg,var(--brand-top-2) 0%,var(--brand-top) 100%);
   --p0:#FF8A82;--p1:#F3B354;--p2:#8FD47A;
   --p0-soft:#34181D;--p1-soft:#312614;--p2-soft:#1A2816;--p2-line:#2E4827;
@@ -1741,7 +1743,7 @@ setup(){
        小段（<6%）不放内标签，计数与占比在卡片标题常显（不藏 hover），悬停给精确值，点击色段下钻。 */
     const prioTot=st.by_priority.reduce((s,p)=>s+p.n,0)||1;
     mkChart('chPie',{tooltip:{trigger:'item',formatter:p=>p.seriesName+' '+p.value.toLocaleString('en-US')+'（'+(p.value/prioTot*100).toFixed(1)+'%）· 点击下钻'},
-      legend:{top:0,itemWidth:14,itemHeight:10},
+      legend:{top:0,itemWidth:14,itemHeight:10,textStyle:{color:TOKENS.sub}},
       grid:{left:14,right:14,top:34,bottom:8},
       xAxis:{type:'value',max:prioTot,show:false},
       yAxis:{type:'category',data:[''],show:false},
@@ -1765,7 +1767,7 @@ setup(){
     if(st.trend&&st.trend.length){
       /* P0/P1 独立右轴：原始告警 5 万量级会把数百级的 P0/P1 压成贴地线，回答不了"P0 是否在增长"。
          双轴有明确理由（量级差两个数量级）+ 清晰刻度（右轴标注 P0/P1、图例带"右轴"字样、splitLine 关闭防串轴误读）。 */
-      mkChart('chTrend',{tooltip:{trigger:'axis'},legend:{bottom:0},
+      mkChart('chTrend',{tooltip:{trigger:'axis'},legend:{bottom:0,textStyle:{color:TOKENS.sub}},
         xAxis:{type:'category',data:st.trend.map(t=>t.date)},
         yAxis:[
           {type:'value',name:'原始/事件',axisLabel:{formatter:v=>v>=10000?(v/10000)+'万':''+v}},
