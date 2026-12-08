@@ -27,16 +27,29 @@ STD_FIELDS = ["time", "srcIp", "srcPort", "destIp", "destPort",
               "protocol", "appProtocol", "ruleId", "ruleName", "severity", "payload"]
 
 
-# ---------------- 导入格式 profile 适配层 ----------------
-# 山西移动 IDC 导出（2026-08 起 25 列 GBK；批次 6 为 18 列变体，同一签名）：
-#   特征签名 = 表头同时含「生成时间」「威胁等级」→ idc profile
-#   既有信桅 TDA 签名 = 表头同时含「来源IP」「原始事件」→ tda（既有 schema_map 路径）
-#   两者都不含 → None，调用方（导入入口）必须报错列出表头，绝不静默猜。
-IDC_HEADER_KEYS = ("生成时间", "威胁等级")
-TDA_HEADER_KEYS = ("来源IP", "原始事件")
+# ---------------- 导入格式 profile 适配层（数据驱动多设备框架） ----------------
+# 设备档案 = data/config/device_profiles/*.json，每档声明：
+#   id/name/description        档案标识与说明
+#   header_signature           识别签名列（全部命中才识别，如 ["生成时间","威胁等级"]）
+#   encoding                   auto = utf-8-sig→gbk→gb18030→latin1 依次尝试
+#   converter                  builtin = 走下方通用行转换器；schema_map = 走 schema_map.json
+#   column_map                 源列 → 标准字段
+#   value_maps                 值字典（severity 等）
+#   value_defaults             值字典未命中时的兜底值（默认+行级标记，绝不透传原词）
+#   cleaners                   字段清洗链（注册表 _CLEANERS 中的命名清洗器）
+#   evidence_fields            证据列（原文保留 _srcLine → AI 研判上下文）
+#   ignored_columns            显式忽略列（防静默猜列；仍随 _srcLine 留痕）
+#   options                    空行过滤/时间格式/补秒/规则ID并名等开关
+# 新设备接入 = 拷一份 JSON 改映射放入该目录，导入时自动识别（见 docs/新设备接入指南.md）。
+# JSON 目录缺失/为空时回退到下方内置默认档案（fresh 部署兜底），两侧由测试 test_device_framework 锁一致。
+
+_PROFILES_DIR_ENV = "ALERT_SIEVE_DEVICE_PROFILES"
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROFILES_DIR = os.environ.get(_PROFILES_DIR_ENV) or os.path.join(
+    _REPO_ROOT, "data", "config", "device_profiles")
 
 # 值字典：威胁等级词 → 标准 severity（1=高 / 2=中 / 3=低）。
-# ★ 业务口径可调：如需把「一般」降为 3，只改这里，不动代码。
+# ★ 业务口径可调：如需把「一般」降为 3，改 device_profiles/idc_sxmc.json 的 value_maps。
 IDC_SEV_MAP = {"重大": "1", "较大": "2", "一般": "2", "轻微": "3"}
 IDC_SEV_DEFAULT = "2"  # 未命中词/缺值时的兜底等级（默认+行级标记，绝不透传原词）
 
@@ -62,14 +75,101 @@ IDC_IGNORED_COLS = ("结束时间", "AI评分", "AI分诊", "AI降噪结果", "A
 _IDC_TIME_FORMATS = ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
                      "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M")
 
+# 内置默认档案（JSON 目录缺失时兜底；正常部署以 JSON 为准）
+DEFAULT_DEVICE_PROFILES = [
+    {
+        "id": "idc", "name": "山西移动 IDC 事件研判导出",
+        "description": "山西移动态势感知/IDC 平台事件研判导出 CSV（25 列 GBK）",
+        "header_signature": ["生成时间", "威胁等级"],
+        "encoding": "auto", "converter": "builtin",
+        "column_map": dict(IDC_COLUMN_MAP),
+        "value_maps": {"severity": dict(IDC_SEV_MAP)},
+        "value_defaults": {"severity": IDC_SEV_DEFAULT},
+        "cleaners": {"time": "normalize_time", "srcIp": "strip_ip_suffix",
+                     "destIp": "strip_ip_suffix", "srcPort": "strip_port_quote",
+                     "destPort": "strip_port_quote"},
+        "evidence_fields": ["载荷", "请求体", "响应体", "响应码", "攻击结果",
+                            "设备来源", "设备动作", "置信度"],
+        "ignored_columns": list(IDC_IGNORED_COLS),
+        "options": {"filter_empty_rows": True, "flag_key": "_idc_flags",
+                    "protocol": "tcp", "appProtocol": "",
+                    "time_formats": list(_IDC_TIME_FORMATS),
+                    "payload_fallback": "请求体",
+                    "rule_id_append": {"column": "规则ID", "format": "{name} [ID:{rid}]"}},
+    },
+    {
+        "id": "tda", "name": "信桅 TDA 告警导出",
+        "description": "信桅 TDA 平台告警导出 CSV；列映射沿用 schema_map.json",
+        "header_signature": ["来源IP", "原始事件"],
+        "encoding": "auto", "converter": "schema_map",
+        "column_map": {}, "value_maps": {}, "value_defaults": {}, "cleaners": {},
+        "evidence_fields": [], "ignored_columns": [],
+        "options": {"filter_empty_rows": True},
+    },
+]
 
-def detect_header(header):
-    """表头 → 导入格式 profile："idc" / "tda" / None（None = 不识别）"""
+_PROFILE_CACHE = {"stamp": None, "profiles": None}
+
+
+def load_device_profiles(profiles_dir=None):
+    """读取设备档案目录下全部 *.json（按文件名排序，签名匹配即取首个）。
+    JSON 解析失败 → 响亮抛错（绝不静默跳过坏档案）；目录缺失/为空 → 回退内置默认档案。"""
+    d = profiles_dir or PROFILES_DIR
+    if not os.path.isdir(d):
+        return [dict(p) for p in DEFAULT_DEVICE_PROFILES]
+    out = []
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith(".json"):
+            continue
+        p = os.path.join(d, fn)
+        try:
+            with open(p, encoding="utf-8") as f:
+                prof = json.load(f)
+        except (OSError, ValueError) as ex:
+            raise ValueError("设备档案 %s 解析失败：%s" % (p, ex))
+        if not prof.get("id") or not prof.get("header_signature"):
+            raise ValueError("设备档案 %s 缺少 id 或 header_signature" % p)
+        out.append(prof)
+    return out or [dict(p) for p in DEFAULT_DEVICE_PROFILES]
+
+
+def get_device_profiles(profiles_dir=None):
+    """带 mtime 缓存的档案清单（导入热路径每文件只读一次盘）"""
+    d = profiles_dir or PROFILES_DIR
+    stamp = None
+    try:
+        stamp = tuple(sorted((fn, os.path.getmtime(os.path.join(d, fn)))
+                             for fn in os.listdir(d) if fn.endswith(".json")))
+    except OSError:
+        stamp = None
+    if stamp != _PROFILE_CACHE["stamp"] or _PROFILE_CACHE["profiles"] is None:
+        _PROFILE_CACHE["stamp"] = stamp
+        _PROFILE_CACHE["profiles"] = load_device_profiles(d)
+    return _PROFILE_CACHE["profiles"]
+
+
+def get_profile_by_id(pid, profiles=None):
+    for p in (profiles if profiles is not None else get_device_profiles()):
+        if p["id"] == pid:
+            return p
+    return None
+
+
+def describe_profiles(profiles=None):
+    """已注册设备档案摘要（导入 400 报错用）：id + 签名 + 与实际表头的缺失列"""
+    return [{"id": p["id"], "name": p.get("name", ""),
+             "signature": list(p.get("header_signature", []))} for p in
+            (profiles if profiles is not None else get_device_profiles())]
+
+
+def detect_header(header, profiles=None):
+    """表头 → 设备档案 id（遍历全部已注册档案按签名匹配）；
+    未命中 → None，调用方（导入入口）必须报错列出档案签名与实际表头差异，绝不静默猜。"""
     hset = {str(h).strip() for h in header}
-    if set(IDC_HEADER_KEYS) <= hset:
-        return "idc"
-    if set(TDA_HEADER_KEYS) <= hset:
-        return "tda"
+    for p in (profiles if profiles is not None else get_device_profiles()):
+        sig = {str(k).strip() for k in p.get("header_signature", [])}
+        if sig and sig <= hset:
+            return p["id"]
     return None
 
 
@@ -91,11 +191,19 @@ def peek_header_bytes(data):
     return [h.strip() for h in row]
 
 
-def detect_profile(path):
-    """读文件头（首 64KB）探测导入格式 profile"""
+def detect_profile_obj(path):
+    """读文件头（首 64KB）探测导入 profile → 命中的设备档案 dict（未命中返回 None）"""
     with open(path, "rb") as f:
         head = f.read(65536)
-    return detect_header(peek_header_bytes(head))
+    header = peek_header_bytes(head)
+    pid = detect_header(header)
+    return get_profile_by_id(pid) if pid else None
+
+
+def detect_profile(path):
+    """兼容包装：探测 profile id（"idc" / "tda" / None）"""
+    obj = detect_profile_obj(path)
+    return obj["id"] if obj else None
 
 
 def _read_csv_dicts(path):
@@ -153,10 +261,11 @@ def _idc_clean_port(v):
     return str(v or "").strip().lstrip("'").strip()
 
 
-def _idc_norm_time(v):
+def _idc_norm_time(v, profile=None):
     """「2026/7/31 18:59」（斜杠、缺秒补 :00）/「2026-11-27 00:18:47」→ YYYY-MM-DD HH:MM:SS"""
+    fmts = (profile or {}).get("options", {}).get("time_formats") or _IDC_TIME_FORMATS
     s = str(v or "").strip()
-    for f in _IDC_TIME_FORMATS:
+    for f in fmts:
         try:
             return dt.datetime.strptime(s, f).strftime("%Y-%m-%d %H:%M:%S")
         except ValueError:
@@ -164,37 +273,75 @@ def _idc_norm_time(v):
     return ""
 
 
-def convert_idc_row(row):
-    """IDC 行 → 标准事件 dict + 行级标记 flags（fallback 纪律：默认值+标记+汇总，绝不静默）"""
+# 命名清洗器注册表：profile JSON 的 cleaners 字段按名字引用，签名统一 (value, profile) → str。
+# 新增设备只需在 JSON 里引用这里已有的名字；新清洗器在此注册，不改转换器代码。
+_CLEANERS = {
+    "strip_ip_suffix": lambda v, profile: _idc_clean_ip(v),
+    "strip_port_quote": lambda v, profile: _idc_clean_port(v),
+    "normalize_time": _idc_norm_time,
+}
+
+
+def _apply_cleaners(field, value, profile):
+    """按 profile.cleaners[field] 顺序执行命名清洗链；未声明清洗器的字段原样返回（strip）"""
+    s = str(value or "").strip()
+    names = profile.get("cleaners", {}).get(field)
+    if not names:
+        return s
+    if isinstance(names, str):
+        names = [names]
+    for name in names:
+        fn = _CLEANERS.get(name)
+        if fn is None:
+            raise ValueError("设备档案 %s 的清洗器「%s」未注册（可用：%s）"
+                             % (profile.get("id"), name, "、".join(sorted(_CLEANERS))))
+        s = str(fn(s, profile) or "").strip()
+    return s
+
+
+def convert_profile_row(profile, row):
+    """通用行转换器（数据驱动）：设备档案 JSON → 标准事件 dict + 行级标记 flags。
+    fallback 纪律：默认值+标记+汇总，绝不静默透传原词。"""
+    cmap = profile.get("column_map", {})
+    opts = profile.get("options", {})
+    # column_map 语义 = 源列 → 标准字段；转换器按标准字段反查源列
+    src = {std: col for col, std in cmap.items()}
     flags = []
-    t = _idc_norm_time(row.get("生成时间", ""))
+    tcol = src.get("time", "")
+    t = _apply_cleaners("time", row.get(tcol, ""), profile) if tcol else ""
     if not t:
         flags.append("time_parse_failed")
-    sev_raw = str(row.get("威胁等级", "") or "").strip()
-    sev = IDC_SEV_MAP.get(sev_raw, "")
+    scol = src.get("severity", "")
+    sev_raw = str(row.get(scol, "") or "").strip() if scol else ""
+    sev = profile.get("value_maps", {}).get("severity", {}).get(sev_raw, "")
     if not sev:
-        sev = IDC_SEV_DEFAULT
+        sev = str(profile.get("value_defaults", {}).get("severity", "") or "")
         flags.append("severity_unmapped:%s" % (sev_raw or "空值"))
-    name = str(row.get("事件名称", "") or "").strip()
-    rid = str(row.get("规则ID", "") or "").strip()
-    rule_name = "%s [ID:%s]" % (name, rid) if rid else name  # 规则ID 并入 ruleName 尾部
+    name_col = src.get("ruleName", "")
+    name = str(row.get(name_col, "") or "").strip() if name_col else ""
+    rid_col = opts.get("rule_id_append", {}).get("column", "")
+    rid = str(row.get(rid_col, "") or "").strip() if rid_col else ""
+    rule_name = opts.get("rule_id_append", {}).get("format", "{name} [ID:{rid}]").format(
+        name=name, rid=rid) if rid else name
     ev = {
         "time": t,
         "severity": sev,
         "ruleName": rule_name,
-        "ruleId": str(row.get("事件类型", "") or "").strip(),
-        "srcIp": _idc_clean_ip(row.get("源IP", "")),
-        "destIp": _idc_clean_ip(row.get("目的IP", "")),
-        "srcPort": _idc_clean_port(row.get("源端口", "")),
-        "destPort": _idc_clean_port(row.get("目的端口", "")),
-        "protocol": "tcp",
-        "appProtocol": "",
-        # 18 列变体（批次 6）无「载荷」列 → 用「请求体」兜底作 payload 证据
-        "payload": str(row.get("载荷", "") or "").strip()
-                   or str(row.get("请求体", "") or "").strip(),
+        "ruleId": str(row.get(src.get("ruleId", ""), "") or "").strip(),
+        "srcIp": _apply_cleaners("srcIp", row.get(src.get("srcIp", ""), ""), profile),
+        "destIp": _apply_cleaners("destIp", row.get(src.get("destIp", ""), ""), profile),
+        "srcPort": _apply_cleaners("srcPort", row.get(src.get("srcPort", ""), ""), profile),
+        "destPort": _apply_cleaners("destPort", row.get(src.get("destPort", ""), ""), profile),
+        "protocol": str(opts.get("protocol", "tcp")),
+        "appProtocol": str(opts.get("appProtocol", "")),
+        "payload": str(row.get(src.get("payload", ""), "") or "").strip(),
     }
+    fb = opts.get("payload_fallback", "")
+    if fb and not ev["payload"]:
+        ev["payload"] = str(row.get(fb, "") or "").strip()
+    hcol = src.get("hitCount", "")
     try:
-        ev["hitCount"] = int(float(str(row.get("发生次数", "") or "").strip() or 1))
+        ev["hitCount"] = int(float(str(row.get(hcol, "") or "").strip() or 1)) if hcol else 1
     except (TypeError, ValueError):
         ev["hitCount"] = 1
         flags.append("hitcount_invalid")
@@ -205,18 +352,23 @@ def convert_idc_row(row):
     # 全部原始列保留进 _srcLine → alerts.raw → events.raw → AI 研判上下文。
     # 证据列前置排序：卡片证据按预算截断时，请求体/响应码/置信度等关键判据不被截掉
     ordered = {}
-    for k in ("载荷", "请求体", "响应体", "响应码", "攻击结果",
-              "设备来源", "设备动作", "置信度"):
+    for k in profile.get("evidence_fields", []):
         if k in row:
             ordered[k] = row[k]
     for k, v in row.items():
         if k not in ordered:
             ordered[k] = v
     if flags:
-        ordered["_idc_flags"] = flags
+        ordered[opts.get("flag_key", "_flags")] = flags
     ev["_srcLine"] = json.dumps(ordered, ensure_ascii=False)
     ev["_flags"] = flags
     return ev, flags
+
+
+def convert_idc_row(row):
+    """兼容包装：IDC 行 → 标准事件 dict（实际逻辑在设备档案 JSON 驱动的 convert_profile_row）"""
+    prof = get_profile_by_id("idc")
+    return convert_profile_row(prof, row)
 
 
 def load_cfg(cfg_dir):
@@ -283,23 +435,24 @@ def read_ndjson(path):
 
 def cmd_normalize(args, cfg):
     out = []
-    profile = detect_profile(args.input)
-    if profile == "idc":
-        # 山西移动 IDC 适配：列映射/值字典/清洗全在 profile 内完成，绕过 schema_map
+    prof = detect_profile_obj(args.input)
+    if prof and prof.get("converter", "builtin") == "builtin":
+        # 数据驱动的设备档案路径：列映射/值字典/清洗全在 profile JSON 内，代码只解释配置
         _, rows = _read_csv_dicts(args.input)
         skipped_empty, warn = 0, {}
+        do_filter = prof.get("options", {}).get("filter_empty_rows", True)
         for row in rows:
-            if _is_empty_row(row.values()):
+            if do_filter and _is_empty_row(row.values()):
                 skipped_empty += 1  # 纯逗号空行不入库、不占 n_raw
                 continue
-            ev, flags = convert_idc_row(row)
+            ev, flags = convert_profile_row(prof, row)
             for f in flags:
                 k = f.split(":", 1)[0]
                 warn[k] = warn.get(k, 0) + 1
             out.append(ev)
         extra = (" | 行级标记: %s" % json.dumps(warn, ensure_ascii=False)) if warn else ""
-        print("normalize[profile=idc]: 有效行 %d（空行跳过 %d）%s"
-              % (len(out), skipped_empty, extra))
+        print("normalize[profile=%s]: 有效行 %d（空行跳过 %d）%s"
+              % (prof["id"], len(out), skipped_empty, extra))
         write_ndjson(args.output, out)
         print("normalize: %d events -> %s" % (len(out), args.output))
         return len(out)

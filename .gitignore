@@ -1,5 +1,5 @@
 # ---- 运行时数据（含真实告警/API Key/审计，绝不入库）----
-data/
+data/*
 work/
 backups/
 
@@ -20,3 +20,11 @@ Thumbs.db
 # ---- 本机编辑器 ----
 .idea/
 .vscode/
+
+# ---- 例外：设备档案 JSON（纯配置无敏感数据，需随仓库分发）----
+data/*
+!data/config
+data/config/*
+!data/config/device_profiles
+data/config/device_profiles/*
+!data/config/device_profiles/*.json

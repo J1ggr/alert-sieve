@@ -837,10 +837,18 @@ async def create_batch(files: List[UploadFile] = File(...), name: str = Form("")
     header = core_triage.peek_header_bytes(head)
     profile = core_triage.detect_header(header)
     if profile is None and not template_id and not mapping_json:
-        raise HTTPException(400, "无法识别导出格式：表头既不含「生成时间+威胁等级」（山西移动IDC）"
-                                 "也不含「来源IP+原始事件」（信桅TDA）特征列，且未指定模板/手动映射。"
-                                 "识别到的表头：%s。下一步：在导入向导手动映射列，或先创建模板再导入"
-                                 % " | ".join(header[:30]))
+        # 逐档案列出签名与实际表头的缺失列，指明该补哪个特征列
+        hset = {str(h).strip() for h in header}
+        diffs = []
+        for pd in core_triage.describe_profiles():
+            miss = [k for k in pd["signature"] if k not in hset]
+            diffs.append("「%s」(%s) 签名%s" % (
+                pd["id"], pd["name"], "缺失列: " + "、".join(miss) if miss else "不完整"))
+        raise HTTPException(400, "无法识别导出格式：未匹配任何已注册设备档案。已注册：%s。"
+                                 "识别到的表头：%s。下一步：在导入向导手动映射列，"
+                                 "或先创建模板再导入；若是新设备导出，按 docs/新设备接入指南.md "
+                                 "新增档案 JSON 即可自动识别"
+                                 % ("；".join(diffs), " | ".join(header[:30])))
     mapping = None
     if mapping_json:
         try:

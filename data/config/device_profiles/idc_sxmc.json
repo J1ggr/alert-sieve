@@ -1,0 +1,42 @@
+{
+  "id": "idc",
+  "name": "山西移动 IDC 事件研判导出",
+  "description": "山西移动态势感知/IDC 平台事件研判导出 CSV（25 列 GBK；批次 6 为 18 列变体，同一签名）。表头同时含「生成时间」「威胁等级」即命中。",
+  "header_signature": ["生成时间", "威胁等级"],
+  "encoding": "auto",
+  "converter": "builtin",
+  "column_map": {
+    "生成时间": "time",
+    "威胁等级": "severity",
+    "事件名称": "ruleName",
+    "事件类型": "ruleId",
+    "源IP": "srcIp",
+    "源端口": "srcPort",
+    "目的IP": "destIp",
+    "目的端口": "destPort",
+    "发生次数": "hitCount",
+    "载荷": "payload"
+  },
+  "value_maps": {
+    "severity": { "重大": "1", "较大": "2", "一般": "2", "轻微": "3" }
+  },
+  "value_defaults": { "severity": "2" },
+  "cleaners": {
+    "time": "normalize_time",
+    "srcIp": "strip_ip_suffix",
+    "destIp": "strip_ip_suffix",
+    "srcPort": "strip_port_quote",
+    "destPort": "strip_port_quote"
+  },
+  "evidence_fields": ["载荷", "请求体", "响应体", "响应码", "攻击结果", "设备来源", "设备动作", "置信度"],
+  "ignored_columns": ["结束时间", "AI评分", "AI分诊", "AI降噪结果", "AI分析要点", "源地域", "目的地域"],
+  "options": {
+    "filter_empty_rows": true,
+    "flag_key": "_idc_flags",
+    "protocol": "tcp",
+    "appProtocol": "",
+    "time_formats": ["%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"],
+    "payload_fallback": "请求体",
+    "rule_id_append": { "column": "规则ID", "format": "{name} [ID:{rid}]" }
+  }
+}

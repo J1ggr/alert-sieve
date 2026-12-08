@@ -1,0 +1,17 @@
+{
+  "id": "tda",
+  "name": "信桅 TDA 告警导出",
+  "description": "信桅 TDA 平台告警导出 CSV。列映射/值字典沿用 data/config/schema_map.json（converter=schema_map），行为与历史批次完全一致；本档案仅负责签名识别，使 detect_header 统一走设备档案框架。",
+  "header_signature": ["来源IP", "原始事件"],
+  "encoding": "auto",
+  "converter": "schema_map",
+  "column_map": {},
+  "value_maps": {},
+  "value_defaults": {},
+  "cleaners": {},
+  "evidence_fields": [],
+  "ignored_columns": [],
+  "options": {
+    "filter_empty_rows": true
+  }
+}
