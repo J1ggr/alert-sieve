@@ -181,6 +181,9 @@ def _make_user_fixture(dst, n_valid=200):
 
 def t07_user_file_fixture_end_to_end():
     """用户文件真实行端到端：导入（203 物理行含 3 空行 → 200 有效）→ 全字段健康"""
+    if not os.path.exists(USER_SRC):
+        print("SKIP（用户原始文件仅存在于工作机：%s）" % USER_SRC)
+        return
     tmp = tempfile.mkdtemp()
     try:
         src = os.path.join(tmp, "fixture_user_200.csv")
@@ -205,6 +208,9 @@ def t07_user_file_fixture_end_to_end():
 
 def t08_score_pipeline_on_user_fixture():
     """评分链路：用户 fixture → l1 → score 出现 P0/P1（不再全 P2）"""
+    if not os.path.exists(USER_SRC):
+        print("SKIP（用户原始文件仅存在于工作机：%s）" % USER_SRC)
+        return
     tmp = tempfile.mkdtemp()
     try:
         src = os.path.join(tmp, "fixture_user_200.csv")
@@ -229,6 +235,9 @@ def t08_score_pipeline_on_user_fixture():
 def t09_ai_context_contains_payload():
     """AI 上下文抽查：归一化事件的 alerts 样本（_srcLine/raw）含载荷原文——
     模拟 /api/llm 卡片证据取样口径，确认载荷原文进入 E 证据"""
+    if not os.path.exists(USER_SRC):
+        print("SKIP（用户原始文件仅存在于工作机：%s）" % USER_SRC)
+        return
     tmp = tempfile.mkdtemp()
     try:
         src = os.path.join(tmp, "fixture_user_200.csv")
