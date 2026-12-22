@@ -49,7 +49,7 @@ PROFILES_DIR = os.environ.get(_PROFILES_DIR_ENV) or os.path.join(
     _REPO_ROOT, "data", "config", "device_profiles")
 
 # 值字典：威胁等级词 → 标准 severity（1=高 / 2=中 / 3=低）。
-# ★ 业务口径可调：如需把「一般」降为 3，改 device_profiles/idc_sxmc.json 的 value_maps。
+# ★ 业务口径可调：如需把「一般」降为 3，改 device_profiles/idc_export.json 的 value_maps。
 IDC_SEV_MAP = {"重大": "1", "较大": "2", "一般": "2", "轻微": "3"}
 IDC_SEV_DEFAULT = "2"  # 未命中词/缺值时的兜底等级（默认+行级标记，绝不透传原词）
 
@@ -78,8 +78,8 @@ _IDC_TIME_FORMATS = ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
 # 内置默认档案（JSON 目录缺失时兜底；正常部署以 JSON 为准）
 DEFAULT_DEVICE_PROFILES = [
     {
-        "id": "idc", "name": "山西移动 IDC 事件研判导出",
-        "description": "山西移动态势感知/IDC 平台事件研判导出 CSV（25 列 GBK）",
+        "id": "idc", "name": "IDC 事件研判导出",
+        "description": "态势感知/IDC 平台事件研判导出 CSV（25 列 GBK）",
         "header_signature": ["生成时间", "威胁等级"],
         "encoding": "auto", "converter": "builtin",
         "column_map": dict(IDC_COLUMN_MAP),

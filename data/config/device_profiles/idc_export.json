@@ -1,7 +1,7 @@
 {
   "id": "idc",
-  "name": "山西移动 IDC 事件研判导出",
-  "description": "山西移动态势感知/IDC 平台事件研判导出 CSV（25 列 GBK；批次 6 为 18 列变体，同一签名）。表头同时含「生成时间」「威胁等级」即命中。",
+  "name": "IDC 事件研判导出",
+  "description": "态势感知/IDC 平台事件研判导出 CSV（25 列 GBK；批次 6 为 18 列变体，同一签名）。表头同时含「生成时间」「威胁等级」即命中。",
   "header_signature": ["生成时间", "威胁等级"],
   "encoding": "auto",
   "converter": "builtin",
