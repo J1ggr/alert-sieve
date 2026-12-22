@@ -29,3 +29,11 @@ data/config/*
 !data/config/device_profiles
 data/config/device_profiles/*
 !data/config/device_profiles/*.json
+
+# 设计过程文档：仅本地留存，不入库
+docs/demo-sieve-v2.html
+docs/demo-sieve-v3.html
+docs/demo-visual-v1.html
+docs/前端视觉优化建议_v1.md
+docs/极光青风格实现提示词_v1.md
+docs/降噪筛动效提示词_v1.md
